@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { BookOpen, ChevronDown, ChevronUp, Clock, Edit3, Play, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, Clock, Edit3, Pause, Play, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../utils/apiClient.js';
 import { queueMutation } from '../db/db';
+import { islandActivityService } from '../services/IslandActivityService.js';
 import { getTagColor, loadTagColors, parseTags } from '../utils/tagColors.js';
 import { nativeConfirm } from '../utils/confirm.js';
 
 const SESSIONS_KEY = 'snowball_study_timer_sessions';
 const ACTIVE_KEY = 'snowball_study_timer_active';
+const CONTROLS_KEY = 'snowball_study_timer_controls';
+const TARGET_KEY = 'snowball_study_timer_target_minutes';
+let islandActionOwner = false;
 const STOPPED_IDS_KEY = 'snowball_study_timer_stopped_ids';
 const UNCOMMITTED_KEY = 'snowball_study_timer_uncommitted_ids';
 const EXPANDED_KEY = 'snowball_study_timer_expanded';
@@ -154,11 +158,38 @@ const chooseActiveSessions = (localActive, remoteActive, remoteHasState) => {
         : remote;
 };
 
-const buildTimerState = (sessions, activeSessions, customSubjects, resetAt = null) => ({
+const normalizeControls = (value) => {
+    const result = {};
+    if (!value || typeof value !== 'object') return result;
+    Object.entries(value).forEach(([id, control]) => {
+        if (!id || !control || typeof control !== 'object') return;
+        const targetMs = Number(control.targetMs);
+        const accumulatedMs = Number(control.accumulatedMs);
+        const resumedAt = new Date(control.resumedAt).getTime();
+        result[id] = {
+            targetMs: Number.isFinite(targetMs) && targetMs > 0 ? targetMs : null,
+            accumulatedMs: Number.isFinite(accumulatedMs) && accumulatedMs >= 0 ? accumulatedMs : 0,
+            resumedAt: Number.isFinite(resumedAt) ? new Date(resumedAt).toISOString() : null,
+            paused: Boolean(control.paused)
+        };
+    });
+    return result;
+};
+
+const getElapsedMs = (active, controls, at = Date.now()) => {
+    if (!active) return 0;
+    const control = controls?.[getActiveSessionId(active)];
+    if (!control || !control.resumedAt) return Math.max(0, at - new Date(active.startedAt).getTime());
+    if (control.paused) return control.accumulatedMs;
+    return control.accumulatedMs + Math.max(0, at - new Date(control.resumedAt).getTime());
+};
+
+const buildTimerState = (sessions, activeSessions, customSubjects, resetAt = null, controls = {}) => ({
     sessions: normalizeSessions(sessions),
     activeSessions: normalizeActiveSessions(activeSessions),
     activeSession: activeSessions?.length > 0 ? activeSessions[0] : null,
     customSubjects: Array.isArray(customSubjects) ? customSubjects : [],
+    timerControls: normalizeControls(controls),
     stoppedIds: [...getStoppedIds()],
     resetAt: resetAt || null,
     updatedAt: new Date().toISOString()
@@ -166,9 +197,10 @@ const buildTimerState = (sessions, activeSessions, customSubjects, resetAt = nul
 
 // Identical shape on both sides of the "already synced" comparison, so adopting
 // a remote snapshot can be marked as synced instead of echoing it back.
-const serializeTimerState = (activeSessions, customSubjects) => stableStringify({
+const serializeTimerState = (activeSessions, customSubjects, controls = {}) => stableStringify({
     activeSessions: normalizeActiveSessions(activeSessions),
-    customSubjects: Array.isArray(customSubjects) ? customSubjects : []
+    customSubjects: Array.isArray(customSubjects) ? customSubjects : [],
+    timerControls: normalizeControls(controls)
 });
 
 const safeJson = (value, fallback) => {
@@ -508,6 +540,14 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         const saved = safeJson(localStorage.getItem(CUSTOM_SUBJECTS_KEY), []);
         return Array.isArray(saved) ? saved.filter((s) => typeof s === 'string') : [];
     });
+    const [timerControls, setTimerControls] = useState(() => normalizeControls(safeJson(localStorage.getItem(CONTROLS_KEY), {})));
+    const timerControlsRef = useRef(timerControls);
+    const completingRef = useRef(new Set());
+    const actionsRef = useRef(null);
+    const [targetMinutes, setTargetMinutes] = useState(() => {
+        const saved = Number(localStorage.getItem(TARGET_KEY));
+        return [15, 25, 45, 60, 90].includes(saved) ? saved : 0;
+    });
     const [showAddForm, setShowAddForm] = useState(false);
     const [showSessionEditor, setShowSessionEditor] = useState(false);
     const [showAddSubject, setShowAddSubject] = useState(false);
@@ -597,6 +637,11 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     }, [customSubjects]);
 
     useEffect(() => {
+        timerControlsRef.current = timerControls;
+        localStorage.setItem(CONTROLS_KEY, JSON.stringify(timerControls));
+    }, [timerControls]);
+
+    useEffect(() => {
         mountedRef.current = true;
         return () => { mountedRef.current = false; };
     }, []);
@@ -657,9 +702,18 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             setCustomSubjects(mergedCustom);
         }
 
+        const remoteControls = normalizeControls(remoteState?.timerControls);
+        const mergedControls = Object.keys(remoteControls).length > 0
+            ? { ...timerControlsRef.current, ...remoteControls }
+            : timerControlsRef.current;
+        if (JSON.stringify(normalizeControls(timerControlsRef.current)) !== JSON.stringify(mergedControls)) {
+            timerControlsRef.current = mergedControls;
+            setTimerControls(mergedControls);
+        }
+
         // Adopted state is marked as synced so adopting a remote snapshot never triggers an echo push
         if (remoteHasState) {
-            lastSyncedStateRef.current = serializeTimerState(nextActive, mergedCustom);
+            lastSyncedStateRef.current = serializeTimerState(nextActive, mergedCustom, mergedControls);
         }
     }, []);
 
@@ -670,7 +724,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         if (intentRef.current === pushedIntentRef.current) return;
         const now = Date.now();
         if (now - lastPublishRef.current < 3000) return;
-        const serialized = serializeTimerState(activeSessionsRef.current, customSubjectsRef.current);
+        const serialized = serializeTimerState(activeSessionsRef.current, customSubjectsRef.current, timerControlsRef.current);
         if (serialized === lastSyncedStateRef.current) return;
         lastPublishRef.current = now;
         bumpIntent();
@@ -739,8 +793,8 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             return;
         }
 
-        const nextState = buildTimerState([], activeSessions, customSubjects, resetAtRef.current);
-        const serialized = serializeTimerState(activeSessions, customSubjects);
+        const nextState = buildTimerState([], activeSessions, customSubjects, resetAtRef.current, timerControls);
+        const serialized = serializeTimerState(activeSessions, customSubjects, timerControls);
         if (serialized === lastSyncedStateRef.current) {
             // The server already has this exact state; nothing to send.
             pendingPushRef.current = null;
@@ -790,7 +844,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         }, 150);
 
         return () => { if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current); };
-    }, [activeSessions, customSubjects, intentSeq, applyRemoteTimerState]);
+    }, [activeSessions, customSubjects, timerControls, intentSeq, applyRemoteTimerState]);
 
     // On unmount, flush any still-pending timer state to the outbox so a stop
     // made right before unmount is never silently dropped.
@@ -864,6 +918,41 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         return () => window.clearInterval(interval);
     }, []);
 
+    // Mirror the primary active session into the Android live activity.
+    useEffect(() => {
+        const active = activeSessions[0];
+        if (!active) {
+            islandActivityService.end('deepWork');
+            return;
+        }
+        const control = timerControls[getActiveSessionId(active)];
+        const elapsedMs = getElapsedMs(active, timerControls, now);
+        const targetMs = control?.targetMs || null;
+        islandActivityService.sync({
+            id: active.id,
+            kind: 'deepWork',
+            subject: active.subject,
+            startedAt: active.startedAt,
+            elapsedMs,
+            remainingMs: targetMs ? Math.max(0, targetMs - elapsedMs) : undefined,
+            progress: targetMs ? Math.min(100, Math.round((elapsedMs * 100) / targetMs)) : undefined,
+            state: control?.paused ? 'paused' : 'running',
+            screen: 'timer'
+        });
+    }, [now, activeSessions, timerControls]);
+
+    // Finish a targeted session when its clock runs out.
+    useEffect(() => {
+        activeSessions.forEach((active) => {
+            const id = active.id;
+            const control = timerControls[getActiveSessionId(active)];
+            if (!control?.targetMs || control.paused || completingRef.current.has(id)) return;
+            if (getElapsedMs(active, timerControls, now) < control.targetMs) return;
+            completingRef.current.add(id);
+            stopTimer(id);
+        });
+    }, [now, activeSessions, timerControls]);
+
     // Day-boundary split for all active sessions
     useEffect(() => {
         if (activeSessions.length === 0) return;
@@ -880,7 +969,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
         needsSplit.forEach((active) => {
             const startedAt = new Date(active.startedAt);
-            const splitDuration = dayStart.getTime() - startedAt.getTime();
+            const splitDuration = getElapsedMs(active, timerControlsRef.current, dayStart.getTime());
             if (splitDuration > 0) {
                 addCompletedSession({
                     id: `${active.startedAt}_${active.subject}_split`,
@@ -892,6 +981,14 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             }
         });
 
+        setTimerControls((prev) => {
+            const next = { ...prev };
+            needsSplit.forEach((active) => {
+                const id = getActiveSessionId(active);
+                if (next[id]) next[id] = { ...next[id], accumulatedMs: 0, resumedAt: dayStart.toISOString() };
+            });
+            return next;
+        });
         setActiveSessions((prev) => prev.map((active) => {
             if (needsSplit.some((s) => s.id === active.id)) {
                 return { ...active, startedAt: dayStart.toISOString() };
@@ -925,7 +1022,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     }, [activeSessions, dayEnd, dayStart, now, sessions]);
 
     const totalActiveElapsed = activeSessions.reduce((sum, active) => {
-        return sum + Math.max(0, now - new Date(active.startedAt).getTime());
+        return sum + getElapsedMs(active, timerControls, now);
     }, 0);
     const totalStudyMinutes = Math.floor(totals.total / 60000);
     const activeStudyMinutes = Math.floor(totalActiveElapsed / 60000);
@@ -998,13 +1095,40 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     const startTimer = () => {
         if (activeSessions.length >= MAX_CONCURRENT_TIMERS) return;
         if (activeSessions.some((s) => s.subject === selectedSubject)) return;
+        const startedAt = new Date().toISOString();
         const newSession = {
             id: `active_${Date.now()}`,
             subject: selectedSubject,
-            startedAt: new Date().toISOString()
+            startedAt
         };
         markUncommittedSession(newSession.id);
+        setTimerControls((prev) => ({
+            ...prev,
+            [newSession.id]: {
+                targetMs: targetMinutes > 0 ? targetMinutes * 60000 : null,
+                accumulatedMs: 0,
+                resumedAt: startedAt,
+                paused: false
+            }
+        }));
         setActiveSessions((prev) => [...prev, newSession]);
+        bumpIntent();
+    };
+
+    const togglePauseTimer = (activeId) => {
+        const active = activeSessions.find((s) => s.id === activeId || getActiveSessionId(s) === activeId);
+        if (!active) return;
+        const id = getActiveSessionId(active);
+        setTimerControls((prev) => {
+            const control = normalizeControls(prev)[id] || { targetMs: null, accumulatedMs: 0, resumedAt: active.startedAt, paused: false };
+            const now = Date.now();
+            return {
+                ...prev,
+                [id]: control.paused
+                    ? { ...control, resumedAt: new Date(now).toISOString(), paused: false }
+                    : { ...control, accumulatedMs: getElapsedMs(active, prev, now), paused: true }
+            };
+        });
         bumpIntent();
     };
 
@@ -1018,8 +1142,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         clearUncommittedSession(active.id);
         clearUncommittedSession(canonicalId);
         const endedAt = new Date();
-        const startedAt = new Date(active.startedAt);
-        const durationMs = Math.max(0, endedAt.getTime() - startedAt.getTime());
+        const durationMs = getElapsedMs(active, timerControlsRef.current, endedAt.getTime());
 
         if (durationMs > 0) {
             addCompletedSession({
@@ -1032,8 +1155,33 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             logMomentum(durationMs);
         }
         setActiveSessions((prev) => prev.filter((s) => s.id !== active.id && getActiveSessionId(s) !== canonicalId));
+        setTimerControls((prev) => {
+            const next = { ...prev };
+            delete next[active.id];
+            delete next[canonicalId];
+            return next;
+        });
+        completingRef.current.delete(active.id);
         bumpIntent();
     };
+
+    actionsRef.current = { togglePauseTimer, stopTimer };
+
+    useEffect(() => {
+        if (islandActionOwner) return undefined;
+        islandActionOwner = true;
+        let handle;
+        islandActivityService.onAction(({ kind, action }) => {
+            const active = activeSessionsRef.current[0];
+            if (kind !== 'deepWork' || !active || !actionsRef.current) return;
+            if (action === 'pause' || action === 'resume') actionsRef.current.togglePauseTimer(active.id);
+            if (action === 'stop') actionsRef.current.stopTimer(active.id);
+        }).then((listener) => { handle = listener; }).catch(() => {});
+        return () => {
+            islandActionOwner = false;
+            if (handle) handle.remove();
+        };
+    }, []);
 
     const resetToday = async () => {
         const confirmed = await nativeConfirm('Reset today\'s study timer totals?');
@@ -1043,6 +1191,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         markStoppedSessions(idsToStop);
         clearAllUncommittedSessions();
         setActiveSessions([]);
+        setTimerControls({});
         setSessions((prev) => prev.filter((session) => getSessionDurationForDay(session, dayStart, dayEnd) <= 0));
         resetAtRef.current = new Date().toISOString();
         bumpIntent();
@@ -1233,6 +1382,32 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                         </button>
                     </div>
 
+                    {/* Optional session target */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            Target
+                        </span>
+                        <select
+                            value={targetMinutes}
+                            onChange={(event) => {
+                                const minutes = Number(event.target.value);
+                                setTargetMinutes(minutes);
+                                localStorage.setItem(TARGET_KEY, String(minutes));
+                            }}
+                            style={{
+                                padding: '0.4rem 0.55rem', borderRadius: '0.45rem',
+                                border: '1px solid var(--border-color)',
+                                background: 'var(--bg-card)', color: 'var(--text-primary)',
+                                fontSize: '0.8rem', fontWeight: 600
+                            }}
+                        >
+                            <option value={0}>No limit</option>
+                            {[15, 25, 45, 60, 90].map((minutes) => (
+                                <option key={minutes} value={minutes}>{minutes} min</option>
+                            ))}
+                        </select>
+                    </div>
+
                     {/* Add subject inline input */}
                     {showAddSubject && (
                         <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
@@ -1266,7 +1441,9 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                     {activeSessions.length > 0 && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                             {activeSessions.map((active) => {
-                                const elapsed = Math.max(0, now - new Date(active.startedAt).getTime());
+                                const control = timerControls[getActiveSessionId(active)];
+                                const elapsed = getElapsedMs(active, timerControls, now);
+                                const remaining = control?.targetMs ? Math.max(0, control.targetMs - elapsed) : null;
                                 const color = getTagColor(active.subject, tagColors);
                                 return (
                                     <div key={active.id} style={{
@@ -1283,7 +1460,26 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
                                             <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-color)', fontVariantNumeric: 'tabular-nums' }}>
                                                 {formatClock(elapsed)}
+                                                {remaining !== null && (
+                                                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', marginLeft: '0.35rem' }}>
+                                                        / {formatClock(remaining)} left
+                                                    </span>
+                                                )}
                                             </span>
+                                            <button
+                                                onClick={() => togglePauseTimer(active.id)}
+                                                style={{
+                                                    width: '32px', height: '32px', borderRadius: '999px',
+                                                    border: '1px solid var(--accent-color)',
+                                                    background: 'var(--bg-card)', color: 'var(--accent-color)',
+                                                    display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
+                                                }}
+                                                title={control?.paused ? 'Resume this timer' : 'Pause this timer'}
+                                            >
+                                                {control?.paused
+                                                    ? <Play size={13} fill="currentColor" />
+                                                    : <Pause size={13} fill="currentColor" />}
+                                            </button>
                                             <button
                                                 onClick={() => stopTimer(active.id)}
                                                 style={{

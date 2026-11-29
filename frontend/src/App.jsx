@@ -33,6 +33,7 @@ import { db, queueMutation } from './db/db';
 import { desktopUpdateService } from './services/DesktopUpdateService.js';
 import { discordPresenceService } from './services/DiscordPresenceService.js';
 import { googleCalendarWatch } from './services/GoogleCalendarWatchService.js';
+import { islandActivityService } from './services/IslandActivityService.js';
 import { notificationService } from './services/NotificationService.js';
 import { syncService } from './services/SyncService.js';
 import { apiFetch, clearSession, hasPersistedSession, initAuthFromStorage, setUserData } from './utils/apiClient.js';
@@ -536,6 +537,25 @@ function App() {
             if (appStateListener) {
                 appStateListener.remove();
             }
+        };
+    }, []);
+
+    // Notification tap: open the Deep Work Timer screen.
+    useEffect(() => {
+        let listener;
+        let cancelled = false;
+        islandActivityService
+            .onOpen(() => {
+                if (!cancelled) setActiveTab('timer');
+            })
+            .then((handle) => {
+                if (cancelled) handle.remove();
+                else listener = handle;
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+            if (listener) listener.remove();
         };
     }, []);
 
