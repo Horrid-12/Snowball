@@ -548,6 +548,13 @@ body {
         flex-direction: column !important;
     }
 
+    /* The timer card paints its own full-bleed header (like Notes), so it must
+       not inherit the shared card padding that would inset the header band. */
+    .timer-card {
+        padding: 0 !important;
+        gap: 0 !important;
+    }
+
     /* Fix Grid Overflow - strictly column on mobile */
     main,
     .main-content,
@@ -1064,6 +1071,101 @@ body.style-riff {
     border-style: solid !important;
 }
 
+.settings-accordion-header {
+    display: none;
+}
+
+/* Phone / native Android settings: replace the cramped sidebar with five
+   tappable category titles. Each title expands all settings in that category. */
+@media (max-width: 560px) {
+    /* Keep a constrained flex column: the scroll pane must be a flex item with
+       min-height 0, otherwise it grows to content height and the modal's
+       overflow:hidden clips it instead of letting it scroll. */
+    .settings-modal-grid {
+        display: flex !important;
+        flex-direction: column !important;
+    }
+
+    .settings-modal-grid > div {
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    .settings-sidebar {
+        display: none !important;
+    }
+
+    .settings-accordion-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        margin-bottom: 0.5rem;
+        padding: 0.9rem 1rem;
+        border-radius: 0.75rem;
+        border: 1px solid var(--border-color);
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        font-family: var(--font-body);
+        font-size: 0.9rem;
+        font-weight: 700;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .settings-accordion-header[aria-expanded='true'] {
+        border-color: var(--accent-color);
+        background: color-mix(in srgb, var(--accent-color) 12%, var(--bg-secondary));
+    }
+
+    .settings-section:not(.is-expanded) {
+        display: none !important;
+    }
+
+    .settings-section.is-expanded {
+        margin-bottom: 0 !important;
+    }
+}
+
+/* ---- Compact task pills on phones -------------------------------- */
+/* Mobile used to stack the title and its metadata in two rows inside a card
+   with the shared (large) card padding, making the pills look fat compared to
+   the desktop single-row task card. Keep the same data, just inline it. */
+@media (max-width: 560px) {
+    .task-compact-card {
+        padding: 0.45rem 0.6rem !important;
+        gap: 0.25rem !important;
+    }
+
+    .task-compact-row {
+        gap: 0.45rem !important;
+    }
+
+    .task-compact-copy {
+        display: flex !important;
+        align-items: center;
+    }
+
+    .task-compact-stack {
+        flex-direction: row !important;
+        align-items: center !important;
+        flex-wrap: wrap !important;
+        gap: 0.35rem !important;
+    }
+
+    .task-compact-pills {
+        flex-wrap: wrap !important;
+        overflow: visible;
+    }
+
+    .task-compact-pills > span {
+        padding: 0.1rem 0.32rem !important;
+        font-size: 0.6rem !important;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+}
+
 /* ---- Reusable interactive primitives ----------------------------- */
 .riff-btn {
     display: inline-flex;
@@ -1415,9 +1517,127 @@ body.style-riff {
     display: none;
 }
 
+/* Spotify's stopped state. Base values keep the desktop layout identical;
+   the ≤560px block below widens the copy on phones. */
+.spotify-stopped-row {
+    gap: 1rem;
+}
+
+.spotify-stopped-copy {
+    flex: 1;
+}
+
+/* Settings dashboard-card rows. Base values reproduce the desktop layout;
+   the ≤560px block turns them into native-Android-style stacked rows. */
+.settings-card-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.settings-card-row-main {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.settings-card-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-shrink: 0;
+}
+
+/* Small screens (phones, including native Android) should keep the same Riff
+   treatment the scoped layer provides at wider widths. Previously the layer
+   was hidden outright below 560px, which left mobile tabs and overlays with no
+   stickers at all. Scale the accents down and anchor them to the view edges so
+   they stay behind content, never clip/scroll the view and remain gated by
+   .style-riff + intensity exactly like everywhere else. */
 @media (max-width: 560px) {
     .view-stickers {
-        display: none !important;
+        /* Mobile tab wrappers are sized to a single opaque card, so the default
+           negative-z layer is painted entirely behind that card and is invisible
+           (unlike Settings, whose full-screen surface has exposed background).
+           Lift the accents above the card as a faint watermark instead: still
+           non-interactive, Riff-style-only and intensity-gated. */
+        z-index: 2;
+        opacity: calc(var(--decoration-opacity) * 0.4);
+    }
+
+    .view-stickers svg {
+        transform: scale(0.6);
+    }
+
+    .view-stickers svg:nth-child(1) {
+        top: 3%;
+        right: 3%;
+        transform-origin: top right;
+    }
+
+    .view-stickers svg:nth-child(2) {
+        bottom: 4%;
+        left: 3%;
+        transform-origin: bottom left;
+    }
+
+    .view-stickers svg:nth-child(3) {
+        top: 45%;
+        right: 3%;
+        transform-origin: top right;
+    }
+
+    /* The global doodle layer is intentionally suppressed at narrow widths, so
+       keep the Riff dot texture perceptible on phones instead of letting the
+       dashboard read as a flat, empty surface. */
+    body.style-riff {
+        background-image:
+            radial-gradient(
+                color-mix(in srgb, var(--text-primary) calc(var(--texture-opacity) * 1.5), transparent) 1.5px,
+                transparent 1.5px
+            );
+        background-size: 18px 18px;
+    }
+
+    /* Spotify's stopped state: the inline "Open Spotify" button squeezed the
+       status text into a few wrapped words on phone-width cards. Keep the
+       icon + copy on the first line and drop the action to its own line so
+       the copy gets the full available width. */
+    .spotify-stopped-row {
+        flex-wrap: wrap;
+        gap: 0.6rem 0.75rem;
+    }
+
+    .spotify-stopped-row .spotify-stopped-copy {
+        flex: 1 1 calc(100% - 56px);
+        min-width: 0;
+    }
+
+    .spotify-stopped-row .spotify-stopped-action-wrap {
+        flex: 1 1 100%;
+    }
+
+    /* Native-Android-style settings rows: leading icon + copy get the first
+       line, secondary actions (Connect/Disconnect + toggle) get their own
+       line. Descriptions are no longer squeezed into a sliver by the fixed
+       action group, which is what caused the Spotify card to overflow. */
+    .settings-card-row {
+        flex-wrap: wrap;
+        gap: 0.6rem 0.75rem;
+    }
+
+    .settings-card-row-main {
+        flex: 1 1 calc(100% - 60px);
+    }
+
+    .settings-card-row-actions {
+        flex: 1 1 100%;
+        justify-content: flex-end;
+    }
+
+    .settings-card-copy p {
+        overflow-wrap: anywhere;
     }
 }
 

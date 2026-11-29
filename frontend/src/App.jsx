@@ -2545,94 +2545,98 @@ function App() {
                         {/* Tab-based Mobile View vs Full Desktop View */}
                         {isMobile ? (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
-                                {activeTab === 'dashboard' &&
-                                    (() => {
-                                        const showTasks = isCardEffectivelyVisible(
-                                            'tasks',
-                                            dashboardCards,
-                                            spotifyConnected
-                                        );
-                                        const showCalendarCard = isCardEffectivelyVisible(
-                                            'calendar',
-                                            dashboardCards,
-                                            spotifyConnected
-                                        );
-                                        const showNotes = isCardEffectivelyVisible(
-                                            'notes',
-                                            dashboardCards,
-                                            spotifyConnected
-                                        );
-                                        const showHeatmapCard = isCardEffectivelyVisible(
-                                            'heatmap',
-                                            dashboardCards,
-                                            spotifyConnected
-                                        ) && !statsOnlyOnStatsTab;
-                                        const showSpotify = isCardEffectivelyVisible(
-                                            'spotify',
-                                            dashboardCards,
-                                            spotifyConnected
-                                        );
-                                        const showYoutube = isCardEffectivelyVisible(
-                                            'youtube',
-                                            dashboardCards,
-                                            spotifyConnected
-                                        );
-                                        const showMediaHub = showSpotify || showYoutube;
+                                {activeTab === 'dashboard' && (
+                                    <div style={{ position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)', width: '100%' }}>
+                                        <ViewStickers />
+                                        {(() => {
+                                            const showTasks = isCardEffectivelyVisible(
+                                                'tasks',
+                                                dashboardCards,
+                                                spotifyConnected
+                                            );
+                                            const showCalendarCard = isCardEffectivelyVisible(
+                                                'calendar',
+                                                dashboardCards,
+                                                spotifyConnected
+                                            );
+                                            const showNotes = isCardEffectivelyVisible(
+                                                'notes',
+                                                dashboardCards,
+                                                spotifyConnected
+                                            );
+                                            const showHeatmapCard = isCardEffectivelyVisible(
+                                                'heatmap',
+                                                dashboardCards,
+                                                spotifyConnected
+                                            ) && !statsOnlyOnStatsTab;
+                                            const showSpotify = isCardEffectivelyVisible(
+                                                'spotify',
+                                                dashboardCards,
+                                                spotifyConnected
+                                            );
+                                            const showYoutube = isCardEffectivelyVisible(
+                                                'youtube',
+                                                dashboardCards,
+                                                spotifyConnected
+                                            );
+                                            const showMediaHub = showSpotify || showYoutube;
 
-                                        return (
-                                            <>
-                                                {/* 2. Your Tasks */}
-                                                {showTasks && renderTasksSection()}
+                                            return (
+                                                <>
+                                                    {/* 2. Your Tasks */}
+                                                    {showTasks && renderTasksSection()}
 
-                                                {/* 3. Schedule */}
-                                                {showCalendarCard && (
-                                                    <ErrorBoundary>
-                                                        <Suspense
-                                                            fallback={
-                                                                <LoadingFallback variant="calendar-summary" />
-                                                            }
-                                                        >
-                                                            <CalendarSummaryCard
-                                                                onOpenCalendar={() => setShowCalendar(true)}
-                                                            />
-                                                        </Suspense>
-                                                    </ErrorBoundary>
-                                                )}
+                                                    {/* 3. Schedule */}
+                                                    {showCalendarCard && (
+                                                        <ErrorBoundary>
+                                                            <Suspense
+                                                                fallback={
+                                                                    <LoadingFallback variant="calendar-summary" />
+                                                                }
+                                                            >
+                                                                <CalendarSummaryCard
+                                                                    onOpenCalendar={() => setShowCalendar(true)}
+                                                                />
+                                                            </Suspense>
+                                                        </ErrorBoundary>
+                                                    )}
 
-                                                {/* 4. Notes / Project Ideas */}
-                                                {showNotes && (
-                                                    <ErrorBoundary>
-                                                        <Suspense fallback={<LoadingFallback variant="notes" />}>
-                                                            <Notes />
-                                                        </Suspense>
-                                                    </ErrorBoundary>
-                                                )}
+                                                    {/* 4. Notes / Project Ideas */}
+                                                    {showNotes && (
+                                                        <ErrorBoundary>
+                                                            <Suspense fallback={<LoadingFallback variant="notes" />}>
+                                                                <Notes />
+                                                            </Suspense>
+                                                        </ErrorBoundary>
+                                                    )}
 
-                                                {/* 5. Remaining dashboard modules */}
-                                                {showHeatmapCard && (
-                                                    <ErrorBoundary>
-                                                        <Suspense fallback={<LoadingFallback variant="heatmap" height="300px" />}>
-                                                            <ActivityHeatmap
-                                                                tasks={tasks}
-                                                                resetOffsetHours={user?.reset_offset_hours ?? 0}
-                                                            />
-                                                        </Suspense>
-                                                    </ErrorBoundary>
-                                                )}
+                                                    {/* 5. Remaining dashboard modules */}
+                                                    {showHeatmapCard && (
+                                                        <ErrorBoundary>
+                                                            <Suspense fallback={<LoadingFallback variant="heatmap" height="300px" />}>
+                                                                <ActivityHeatmap
+                                                                    tasks={tasks}
+                                                                    resetOffsetHours={user?.reset_offset_hours ?? 0}
+                                                                />
+                                                            </Suspense>
+                                                        </ErrorBoundary>
+                                                    )}
 
-                                                {showMediaHub && (
-                                                    <ErrorBoundary>
-                                                        <Suspense fallback={<LoadingFallback variant="media" />}>
-                                                            <MediaHub
-                                                                showSpotifyTab={showSpotify}
-                                                                showYoutubeTab={showYoutube}
-                                                            />
-                                                        </Suspense>
-                                                    </ErrorBoundary>
-                                                )}
-                                            </>
-                                        );
-                                    })()}
+                                                    {showMediaHub && (
+                                                        <ErrorBoundary>
+                                                            <Suspense fallback={<LoadingFallback variant="media" />}>
+                                                                <MediaHub
+                                                                    showSpotifyTab={showSpotify}
+                                                                    showYoutubeTab={showYoutube}
+                                                                />
+                                                            </Suspense>
+                                                        </ErrorBoundary>
+                                                    )}
+                                                </>
+                                            );
+                                        })()}
+                                    </div>
+                                )}
 
                                 {activeTab === 'timer' && (
                                     <div style={{ position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', width: '100%' }}>

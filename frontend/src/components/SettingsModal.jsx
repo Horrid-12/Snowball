@@ -9,6 +9,7 @@ import {
     Calendar,
     Check,
     CheckSquare,
+    ChevronDown,
     Clock,
     Edit2,
     FileText,
@@ -94,6 +95,26 @@ const SETTINGS_SECTIONS = [
     { id: 'technical', title: 'Technical', description: 'Build info, integrations, updates, and recovery.' },
     { id: 'account', title: 'Account', description: 'Save preferences or sign out.' }
 ];
+
+const SettingsAccordionHeader = ({ section, expanded, onToggle }) => (
+    <button
+        type="button"
+        className="settings-accordion-header"
+        onClick={onToggle}
+        aria-expanded={expanded}
+    >
+        <span>{section.title}</span>
+        <ChevronDown
+            size={18}
+            className="settings-accordion-chevron"
+            style={{
+                transform: expanded ? 'rotate(180deg)' : 'none',
+                transition: 'transform 0.2s ease',
+                flexShrink: 0
+            }}
+        />
+    </button>
+);
 
 const SettingsModal = ({
     user,
@@ -255,6 +276,8 @@ const SettingsModal = ({
     const [spotifyCredentialsMessage, setSpotifyCredentialsMessage] = useState('');
     const [spotifyCredentialsTableMissing, setSpotifyCredentialsTableMissing] = useState(false);
     const [activeSettingsSection, setActiveSettingsSection] = useState('general');
+    // Phone/Android accordion: exactly one category is open at a time.
+    const [expandedSection, setExpandedSection] = useState('general');
     const [appBuildInfo, setAppBuildInfo] = useState({
         channel: 'Web',
         detail: 'Browser build'
@@ -1500,8 +1523,14 @@ const SettingsModal = ({
                         }}
                     >
                         {/* General Section */}
+                        <SettingsAccordionHeader
+                            section={SETTINGS_SECTIONS[0]}
+                            expanded={expandedSection === 'general'}
+                            onToggle={() => setExpandedSection((prev) => (prev === 'general' ? null : 'general'))}
+                        />
                         <div
                             id="settings-general"
+                            className={`settings-section${expandedSection === 'general' ? ' is-expanded' : ''}`}
                             style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '1.5rem' }}
                         >
                             {/* Profile Icon */}
@@ -1947,8 +1976,14 @@ const SettingsModal = ({
                         </div>
 
                         {/* Dashboard Cards Section */}
+                        <SettingsAccordionHeader
+                            section={SETTINGS_SECTIONS[1]}
+                            expanded={expandedSection === 'dashboard'}
+                            onToggle={() => setExpandedSection((prev) => (prev === 'dashboard' ? null : 'dashboard'))}
+                        />
                         <div
                             id="settings-dashboard"
+                            className={`settings-section${expandedSection === 'dashboard' ? ' is-expanded' : ''}`}
                             style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', marginBottom: '1.5rem' }}
                         >
                             <div>
@@ -1976,24 +2011,17 @@ const SettingsModal = ({
                                     return (
                                         <div
                                             key={card.id}
+                                            className="settings-card-row"
                                             style={{
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'space-between',
                                                 padding: '0.85rem 1rem',
                                                 borderRadius: '0.75rem',
                                                 background: 'var(--bg-secondary)',
-                                                border: '1px solid var(--border-color)',
-                                                gap: '1rem'
+                                                border: '1px solid var(--border-color)'
                                             }}
                                         >
                                             <div
-                                                style={{
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    gap: '0.75rem',
-                                                    minWidth: 0
-                                                }}
+                                                className="settings-card-row-main"
+                                                style={{ minWidth: 0 }}
                                             >
                                                 <div
                                                     style={{
@@ -2014,7 +2042,7 @@ const SettingsModal = ({
                                                 >
                                                     {renderCardIcon(card.icon)}
                                                 </div>
-                                                <div style={{ minWidth: 0 }}>
+                                                <div className="settings-card-copy" style={{ minWidth: 0 }}>
                                                     <div
                                                         style={{
                                                             display: 'flex',
@@ -2078,14 +2106,7 @@ const SettingsModal = ({
                                                 </div>
                                             </div>
 
-                                            <div
-                                                style={{
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    gap: '0.65rem',
-                                                    flexShrink: 0
-                                                }}
-                                            >
+                                            <div className="settings-card-row-actions">
                                                 {isSpotify &&
                                                     (localSpotifyConnected ? (
                                                         <button
@@ -2178,8 +2199,14 @@ const SettingsModal = ({
                         </div>
 
                         {/* Themes & Tags Section */}
+                        <SettingsAccordionHeader
+                            section={SETTINGS_SECTIONS[2]}
+                            expanded={expandedSection === 'themes'}
+                            onToggle={() => setExpandedSection((prev) => (prev === 'themes' ? null : 'themes'))}
+                        />
                         <div
                             id="settings-themes"
+                            className={`settings-section${expandedSection === 'themes' ? ' is-expanded' : ''}`}
                             style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '1.5rem' }}
                         >
                             {/* Tag Colors */}
@@ -2552,8 +2579,14 @@ const SettingsModal = ({
                         </div>
 
                         {/* Technical Section */}
+                        <SettingsAccordionHeader
+                            section={SETTINGS_SECTIONS[3]}
+                            expanded={expandedSection === 'technical'}
+                            onToggle={() => setExpandedSection((prev) => (prev === 'technical' ? null : 'technical'))}
+                        />
                         <div
                             id="settings-technical"
+                            className={`settings-section${expandedSection === 'technical' ? ' is-expanded' : ''}`}
                             style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '1.5rem' }}
                         >
                             {/* App Build */}
@@ -2996,7 +3029,16 @@ const SettingsModal = ({
                         </div>
 
                         {/* Account Section */}
-                        <div id="settings-account" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                        <SettingsAccordionHeader
+                            section={SETTINGS_SECTIONS[4]}
+                            expanded={expandedSection === 'account'}
+                            onToggle={() => setExpandedSection((prev) => (prev === 'account' ? null : 'account'))}
+                        />
+                        <div
+                            id="settings-account"
+                            className={`settings-section${expandedSection === 'account' ? ' is-expanded' : ''}`}
+                            style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
+                        >
                             <div>
                                 <button
                                     onClick={() => handleSave()}

@@ -382,7 +382,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
     };
 
     const card = (
-            <div className="task-card card-container" style={{
+            <div className="task-card card-container task-compact-card" style={{
                 background: 'var(--bg-card)',
                 padding: '0.5rem 0.7rem',
                 borderRadius: 'var(--radius)',
@@ -392,6 +392,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                 width: '100%', boxSizing: 'border-box'
             }}>
                 <div
+                    className="task-compact-row"
                     style={{
                         display: 'flex',
                         justifyContent: 'space-between',
@@ -406,7 +407,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                             </button>
                         </div>
 
-                        <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="task-compact-copy" style={{ flex: 1, minWidth: 0 }}>
                                 <button
                                     type="button"
                                     onClick={() => setIsCompactExpanded((prev) => !prev)}
@@ -424,7 +425,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                                         cursor: 'pointer'
                                     }}
                                 >
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: 0 }}>
+                                    <div className="task-compact-stack" style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: 0 }}>
                                         <div style={{
                                             fontSize: '0.95rem',
                                             fontWeight: 700,
@@ -436,7 +437,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                                         }}>
                                             {localTitle || 'Untitled task'}
                                         </div>
-                                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                        <div className="task-compact-pills" style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
                                             <span style={{
                                                 fontSize: '0.64rem',
                                                 fontWeight: '700',

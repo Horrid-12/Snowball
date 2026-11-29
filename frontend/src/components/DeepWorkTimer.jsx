@@ -1122,13 +1122,14 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     const canStartNew = activeSessions.length < MAX_CONCURRENT_TIMERS && !activeSessions.some((s) => s.subject === selectedSubject);
 
     return (
-        <div className="timer-card card-container" style={{
-            background: 'var(--bg-secondary)',
+        <div className="timer-card" style={{
+            background: 'var(--bg-card)',
             borderRadius: 'var(--radius)',
             border: '1px solid var(--border-color)',
             display: 'flex', flexDirection: 'column',
             position: 'relative', boxSizing: 'border-box',
-            width: '100%', overflow: 'hidden'
+            width: '100%', overflow: 'hidden',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
         }}>
             {/* Header */}
             <div

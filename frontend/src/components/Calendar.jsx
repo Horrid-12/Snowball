@@ -323,22 +323,21 @@ const CalendarCell = memo(({ dateStr, day, currentMonth, isToday, isSelected, da
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px', flex: 1, overflow: 'hidden' }}>
                 {dayEvents.slice(0, 3).map((ev, i) => (
-                    <div key={i} style={{
-                        fontSize: '0.7rem',
+                    <div key={i} className="calendar-event-bar" style={{
                         backgroundColor: getEventColor(ev),
-                        color: getReadableTextColor(getEventColor(ev)),
-                        padding: '2px 4px',
-                        borderRadius: '4px',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis'
+                        color: getReadableTextColor(getEventColor(ev))
                     }}>
                         {recurringEvents.includes(ev) ? '\u21BB ' : ''}{ev.title}
                     </div>
                 ))}
                 {dayEvents.length > 3 && (
-                    <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', paddingLeft: '2px' }}>
+                    <div className="calendar-event-more calendar-event-more-wide">
                         +{dayEvents.length - 3} more
+                    </div>
+                )}
+                {dayEvents.length > 2 && (
+                    <div className="calendar-event-more calendar-event-more-compact">
+                        +{dayEvents.length - 2} more
                     </div>
                 )}
             </div>
@@ -746,6 +745,16 @@ const Calendar = ({ resetOffsetHours = 0 }) => {
     const [pendingScope, setPendingScope] = useState(null);
     const [undoState, setUndoState] = useState(null);
     const [syncState, setSyncState] = useState({ lastSyncedAt: null, changes: 0 });
+
+    // Phone-sized screens get the compact Samsung-style month view below.
+    const [isCompactView, setIsCompactView] = useState(
+        () => typeof window !== 'undefined' && window.innerWidth <= 560
+    );
+    useEffect(() => {
+        const handleResize = () => setIsCompactView(window.innerWidth <= 560);
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
 
     const setView = useCallback((next) => {
         setViewState(next);
@@ -1683,6 +1692,86 @@ const importSelectedGoogleEvents = useCallback(() => {
         );
     }, [selectedDate, getEventsForDate, getEventColor, tagColors, requestEdit, deleteEvent]);
 
+    // Compact phone month view: borderless date grid with slim event bars,
+    // a flat agenda for the selected day, and a bottom "add event" field.
+    const renderCompactMonthView = useCallback(() => {
+        const weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+        const todayStr = formatDateStr(new Date());
+        const selectedStr = formatDateStr(selectedDate);
+        const agendaEvents = getEventsForDate(selectedDate);
+
+        return (
+            <div className="calendar-compact">
+                <div className="calendar-compact-grid">
+                    {weekdays.map((label, index) => (
+                        <div key={index} className="calendar-compact-weekday">{label}</div>
+                    ))}
+                    {gridDates.map((date) => {
+                        const dateKey = formatDateStr(date);
+                        const events = getEventsForDate(date);
+                        const isSelected = dateKey === selectedStr;
+                        const isToday = dateKey === todayStr;
+                        const isMuted = date.getMonth() !== currentDate.getMonth();
+                        return (
+                            <button
+                                key={dateKey}
+                                type="button"
+                                className={`calendar-compact-day${isSelected ? ' is-selected' : ''}${isToday && !isSelected ? ' is-today' : ''}${isMuted ? ' is-muted' : ''}`}
+                                onClick={() => setSelectedDate(date)}
+                            >
+                                <span className="calendar-compact-daynum">{date.getDate()}</span>
+                                <span className="calendar-compact-bars">
+                                    {events.slice(0, 3).map((event, index) => (
+                                        <span
+                                            key={index}
+                                            className="calendar-compact-bar"
+                                            style={{ backgroundColor: getEventColor(event) }}
+                                        />
+                                    ))}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+
+                <div className="calendar-compact-agenda">
+                    <div className="calendar-compact-agenda-title">
+                        {selectedDate.toLocaleDateString('en-US', { weekday: 'short' })} {selectedDate.getDate()}
+                    </div>
+                    {agendaEvents.length === 0 ? (
+                        <div className="calendar-compact-empty">No events</div>
+                    ) : (
+                        agendaEvents.map((event) => (
+                            <button
+                                key={event.id}
+                                type="button"
+                                className="calendar-compact-event"
+                                onClick={() => requestEdit(event)}
+                            >
+                                <span
+                                    className="calendar-compact-event-dot"
+                                    style={{ backgroundColor: getEventColor(event) }}
+                                />
+                                <span className="calendar-compact-event-body">
+                                    <span className="calendar-compact-event-title">{event.title}</span>
+                                    {!event.is_all_day && getEventTime(event) && (
+                                        <span className="calendar-compact-event-time">{getEventTime(event)}</span>
+                                    )}
+                                </span>
+                                <span className="calendar-compact-event-check" />
+                            </button>
+                        ))
+                    )}
+                </div>
+
+                <button type="button" className="calendar-compact-add" onClick={() => openEventForm(null)}>
+                    <span>Add event on {selectedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+                    <span className="calendar-compact-add-icon"><Plus size={17} /></span>
+                </button>
+            </div>
+        );
+    }, [currentDate, gridDates, getEventsForDate, getEventColor, selectedDate, setSelectedDate, requestEdit, openEventForm]);
+
     const grid = useMemo(() => renderCalendarGrid(), [renderCalendarGrid]);
     const detail = useMemo(() => renderDetailPanel(), [renderDetailPanel]);
 
@@ -1796,7 +1885,7 @@ const importSelectedGoogleEvents = useCallback(() => {
     );
 
     return (
-        <div style={{
+        <div className="calendar-modal-root" style={{
             background: 'var(--bg-card)',
             borderRadius: '1rem',
             border: '1px solid var(--border-color)',
@@ -1823,6 +1912,100 @@ const importSelectedGoogleEvents = useCallback(() => {
                 @media (max-width: 560px) {
                     .cell-today-label { display: none; }
                 }
+
+                /* Month-cell events. Wide screens keep the compact chips; phones get
+                   full-width Samsung-Calendar-style bars with a single overflow line. */
+                .calendar-event-bar {
+                    display: block;
+                    width: 100%;
+                    box-sizing: border-box;
+                    padding: 2px 4px;
+                    border-radius: 4px;
+                    font-size: 0.7rem;
+                    line-height: 1.3;
+                    font-weight: 600;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+                }
+                .calendar-event-more {
+                    font-size: 0.65rem;
+                    color: var(--text-secondary);
+                    padding-left: 2px;
+                }
+                .calendar-event-more-compact { display: none; }
+                @media (max-width: 560px) {
+                    .calendar-event-bar {
+                        min-height: 18px;
+                        padding: 3px 5px;
+                        border-radius: 5px;
+                        font-size: 0.72rem;
+                        line-height: 1.25;
+                    }
+                    .calendar-event-bar:nth-child(n + 3) { display: none; }
+                    .calendar-event-more-wide { display: none; }
+                    .calendar-event-more-compact { display: block; }
+                }
+                /* Compact phone month view (Samsung Calendar style) */
+                @media (max-width: 560px) {
+                    .calendar-modal-root { padding: 0.75rem 0.85rem calc(env(safe-area-inset-bottom, 0px) + 1rem) !important; }
+                    .calendar-modal-header { padding-top: 0 !important; padding-bottom: 0.75rem !important; gap: 0.5rem !important; }
+                    .calendar-modal-header h2 { font-size: 1.05rem !important; min-width: 110px !important; }
+                    .calendar-compact { display: flex; flex-direction: column; gap: 1rem; }
+                    .calendar-compact-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; }
+                    .calendar-compact-weekday {
+                        text-align: center; font-size: 0.62rem; font-weight: 600;
+                        color: var(--text-secondary); padding-bottom: 4px;
+                    }
+                    .calendar-compact-day {
+                        display: flex; flex-direction: column; align-items: center; gap: 3px;
+                        min-height: 44px; padding: 2px 0; background: transparent; border: none;
+                        cursor: pointer; font-family: var(--font-body);
+                    }
+                    .calendar-compact-day.is-muted { opacity: 0.4; }
+                    .calendar-compact-daynum {
+                        width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
+                        border-radius: 999px; font-size: 0.75rem; color: var(--text-primary); box-sizing: border-box;
+                    }
+                    .calendar-compact-day.is-selected .calendar-compact-daynum {
+                        background: var(--calendar-highlight); color: var(--on-calendar); font-weight: 700;
+                    }
+                    .calendar-compact-day.is-today .calendar-compact-daynum {
+                        border: 1px solid var(--calendar-highlight); color: var(--calendar-highlight);
+                    }
+                    .calendar-compact-bars { display: flex; flex-direction: column; gap: 2px; width: 55%; }
+                    .calendar-compact-bar { display: block; height: 2px; border-radius: 2px; }
+                    .calendar-compact-agenda { display: flex; flex-direction: column; }
+                    .calendar-compact-agenda-title {
+                        font-size: 0.72rem; font-weight: 700; color: var(--text-secondary); padding: 0 4px 4px;
+                    }
+                    .calendar-compact-empty { padding: 1.25rem 4px; font-size: 0.8rem; color: var(--text-secondary); text-align: center; }
+                    .calendar-compact-event {
+                        display: flex; align-items: center; gap: 0.65rem; width: 100%;
+                        padding: 0.65rem 4px; background: transparent; border: none;
+                        border-bottom: 1px solid var(--border-color); text-align: left; cursor: pointer;
+                        font-family: var(--font-body);
+                    }
+                    .calendar-compact-event-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+                    .calendar-compact-event-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+                    .calendar-compact-event-title {
+                        font-size: 0.85rem; color: var(--text-primary);
+                        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                    }
+                    .calendar-compact-event-time { font-size: 0.7rem; color: var(--text-secondary); }
+                    .calendar-compact-event-check {
+                        width: 16px; height: 16px; border-radius: 999px;
+                        border: 1.5px solid var(--border-color); flex-shrink: 0;
+                    }
+                    .calendar-compact-add {
+                        display: flex; align-items: center; justify-content: space-between; width: 100%;
+                        padding: 0.65rem 0.85rem; border-radius: 999px; border: 1px solid var(--border-color);
+                        background: var(--bg-secondary); color: var(--text-secondary);
+                        font-size: 0.8rem; font-family: var(--font-body); cursor: pointer;
+                    }
+                    .calendar-compact-add-icon { display: flex; color: var(--accent-color); }
+                }
                 .circle-checkbox {
                     -webkit-appearance: none; appearance: none;
                     width: 18px; height: 18px; border-radius: 50%;
@@ -1848,7 +2031,7 @@ const importSelectedGoogleEvents = useCallback(() => {
                     {notice}
                 </div>
             )}
-            <div style={{
+            <div className="calendar-modal-header" style={{
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                 flexWrap: 'wrap', gap: '1rem',
                 /* The modal body scrolls on narrow screens (grid + detail panel exceed the
@@ -1941,6 +2124,8 @@ const importSelectedGoogleEvents = useCallback(() => {
                     onEdit={requestEdit}
                     onDelete={deleteEvent}
                 />
+            ) : isCompactView ? (
+                renderCompactMonthView()
             ) : (
                 <>
                     {grid}

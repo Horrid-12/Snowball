@@ -640,31 +640,33 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
 
                 {/* Now Playing or Paused */}
                 {(!spotifyData?.item) ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '0.5rem' }}>
+                    <div className="spotify-stopped-row" style={{ display: 'flex', alignItems: 'center', padding: '0.5rem' }}>
                         <div style={{ background: 'rgba(255,255,255,0.05)', padding: '0.75rem', borderRadius: '0.5rem' }}>
                             <Music size={20} style={{ color: 'var(--text-secondary)' }} />
                         </div>
-                        <div style={{ flex: 1 }}>
+                        <div className="spotify-stopped-copy" style={{ minWidth: 0 }}>
                             <h4 style={{ margin: 0, fontSize: '0.85rem' }}>Spotify Stopped</h4>
                             <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Search for a track above</p>
                         </div>
-                        <a 
-                            href="spotify://"
-                            onClick={(_e) => {
-                                setTimeout(() => {
-                                    window.open("https://open.spotify.com", "_blank");
-                                }, 500);
-                            }} 
-                            style={{ 
-                                background: 'transparent', color: '#1DB954', border: '1px solid rgba(29, 185, 84, 0.3)', 
-                                padding: '0.4rem 0.8rem', borderRadius: '1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', transition: 'all 0.2s', fontSize: '0.75rem', fontWeight: 'bold', textDecoration: 'none'
-                            }} 
-                            onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(29, 185, 84, 0.1)'}
-                            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                            title="Open Spotify App"
-                        >
-                            <Music size={16} /> Open Spotify
-                        </a>
+                        <div className="spotify-stopped-action-wrap" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                            <a 
+                                href="spotify://"
+                                onClick={(_e) => {
+                                    setTimeout(() => {
+                                        window.open("https://open.spotify.com", "_blank");
+                                    }, 500);
+                                }} 
+                                style={{ 
+                                    background: 'transparent', color: '#1DB954', border: '1px solid rgba(29, 185, 84, 0.3)', 
+                                    padding: '0.4rem 0.8rem', borderRadius: '1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', transition: 'all 0.2s', fontSize: '0.75rem', fontWeight: 'bold', textDecoration: 'none'
+                                }} 
+                                onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(29, 185, 84, 0.1)'}
+                                onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                                title="Open Spotify App"
+                            >
+                                <Music size={16} /> Open Spotify
+                            </a>
+                        </div>
                     </div>
                 ) : (
                     <div style={{ position: 'relative' }}>
@@ -786,21 +788,29 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
     };
 
     return (
-        <div className="media-hub-card card-container" style={{
+        <div className="media-hub-card" style={{
             background: 'var(--bg-card)',
             borderRadius: 'var(--radius)',
             border: '1px solid var(--border-color)',
+            overflow: 'hidden',
             display: 'flex',
             flexDirection: 'column',
-            position: 'relative',
-            overflow: 'hidden',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
             textAlign: 'center',
             width: '100%',
-            boxSizing: 'border-box'
+            boxSizing: 'border-box',
+            position: 'relative'
         }}>
-            <button
-                type="button"
+            <div
+                role="button"
+                tabIndex={0}
                 onClick={() => setIsExpanded(prev => !prev)}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setIsExpanded(prev => !prev);
+                    }
+                }}
                 style={{
                     width: '100%',
                     padding: '0.75rem 1rem',
@@ -836,11 +846,13 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', opacity: 0.7 }}>
-                        {activeTab === 'spotify' ? 'Spotify' : 'YouTube'}
+                        {activeTab === 'spotify'
+                            ? (spotifyData?.item ? (spotifyData.is_playing ? 'Playing' : 'Paused') : (spotifyConnected ? 'Connected' : 'Disconnected'))
+                            : 'YouTube'}
                     </span>
                     {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </div>
-            </button>
+            </div>
 
             {isExpanded && (
                 <div style={{ padding: 'var(--card-padding)', display: 'flex', flexDirection: 'column', gap: '1rem', position: 'relative', zIndex: 1 }}>
