@@ -11,7 +11,7 @@ const PRESETS = [
     { id: 'pixel7', label: 'Pixel 7', width: 412, height: 915 },
     { id: 'compact', label: 'Compact', width: 360, height: 800 },
     { id: 'tall', label: 'Tall 20:9', width: 360, height: 1010 },
-    { id: 'tablet', label: 'Tablet', width: 800, height: 1280 },
+    { id: 'tablet', label: 'Tablet', width: 800, height: 1280 }
 ];
 
 const DEFAULT_OPTIONS = {
@@ -21,12 +21,17 @@ const DEFAULT_OPTIONS = {
     roboto: true,
     hideScrollbars: true,
     safeArea: true,
+    island: true
 };
 
 // Chrome heights emulated by the overlay bars. Used to fake env(safe-area-inset-*),
 // which always resolves to 0 inside an iframe.
 const INSET_TOP = 26;
 const INSET_BOTTOM = 24;
+
+const ISLAND_ICON = `${import.meta.env.BASE_URL}snowball.png`;
+const ISLAND_DEMO_MS = 25 * 60 * 1000;
+const pad2 = (value) => String(value).padStart(2, '0');
 
 const readInitialEnabled = () => {
     try {
@@ -71,19 +76,29 @@ const readableInk = (colorValue) => {
 const buildLookCss = (options) => `
 /* Injected by the Android preview (dev only). */
 
-${options.roboto ? `
+${
+    options.roboto
+        ? `
 html, body, #root, button, input, textarea, select, .tiptap-editor, .ProseMirror {
     font-family: 'Roboto', system-ui, -apple-system, sans-serif !important;
 }
-` : ''}
+`
+        : ''
+}
 
-${options.hideScrollbars ? `
+${
+    options.hideScrollbars
+        ? `
 /* Android overlay scrollbars have no track or thumb. */
 ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 * { scrollbar-width: none !important; }
-` : ''}
+`
+        : ''
+}
 
-${options.ripple ? `
+${
+    options.ripple
+        ? `
 /* Approximates Material touch feedback without a JS ripple layer. */
 button:not(:disabled):active,
 [role='button']:not([aria-disabled='true']):active,
@@ -99,9 +114,13 @@ button:not(:disabled):active,
     opacity: 0.82;
     transition: opacity 110ms ease-out !important;
 }
-` : ''}
+`
+        : ''
+}
 
-${options.safeArea ? `
+${
+    options.safeArea
+        ? `
 /* A WebView with viewport-fit=cover reports real insets here; an iframe never does.
    Re-declare the app's inset-aware rules against the emulated bar heights. */
 .bottom-nav { padding-bottom: calc(0.45rem + ${INSET_BOTTOM}px) !important; }
@@ -123,7 +142,9 @@ ${options.safeArea ? `
 @media (max-width: 380px) {
     .bottom-nav { padding-bottom: calc(0.22rem + ${INSET_BOTTOM}px) !important; }
 }
-` : ''}
+`
+        : ''
+}
 `;
 
 const injectLook = (doc, options) => {
@@ -167,8 +188,20 @@ const SignalIcon = () => (
 const WifiIcon = () => (
     <svg width="15" height="12" viewBox="0 0 15 12" aria-hidden="true">
         <path d="M7.5 9.1a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6Z" />
-        <path d="M4.2 6.3a4.7 4.7 0 0 1 6.6 0" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        <path d="M1.6 3.6a8.4 8.4 0 0 1 11.8 0" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        <path
+            d="M4.2 6.3a4.7 4.7 0 0 1 6.6 0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+        />
+        <path
+            d="M1.6 3.6a8.4 8.4 0 0 1 11.8 0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+        />
     </svg>
 );
 
@@ -180,6 +213,105 @@ const BatteryIcon = () => (
     </svg>
 );
 
+// Remaining time always comes from an absolute deadline, mirroring the native
+// plugin, so the preview shows real drift behaviour instead of interval ticks.
+const islandRemaining = (session, at) => {
+    if (!session) return 0;
+    if (session.state === 'paused') return Math.max(0, session.remainingMs ?? 0);
+    if (session.expectedEndAt) return Math.max(0, session.expectedEndAt - at);
+    return Math.max(0, session.remainingMs ?? 0);
+};
+
+const islandClock = (ms) => {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = total % 60;
+    return hours > 0 ? `${hours}:${pad2(minutes)}:${pad2(seconds)}` : `${minutes}:${pad2(seconds)}`;
+};
+
+const islandProgress = (session, remaining) => {
+    if (!session) return 0;
+    if (session.durationMs > 0) {
+        const ratio = (session.durationMs - remaining) / session.durationMs;
+        return Math.min(100, Math.max(0, ratio * 100));
+    }
+    return Number.isFinite(session.progress) ? Math.min(100, Math.max(0, session.progress)) : 0;
+};
+
+function OriginIsland({ session, expanded, now, demo, onToggle, onDemoPause, onDemoStop }) {
+    if (!session) return null;
+
+    const remaining = islandRemaining(session, now);
+    const progress = islandProgress(session, remaining);
+    const paused = session.state === 'paused';
+    // Open-ended sessions have no deadline; the native notification shows elapsed.
+    const openEnded = !session.durationMs && !session.expectedEndAt;
+    const clock = islandClock(openEnded ? Math.max(0, session.elapsedMs ?? 0) : remaining);
+    const content = paused ? `Paused · ${clock}` : clock;
+    const icon = <img className="ae-island-icon" src={ISLAND_ICON} alt="" />;
+
+    if (!expanded) {
+        return (
+            <div className="ae-island-layer">
+                <button
+                    type="button"
+                    className="ae-island-pill"
+                    data-paused={paused}
+                    onClick={onToggle}
+                    title="Origin Island (collapsed) — click to expand"
+                >
+                    <span className="ae-island-pill-side ae-island-pill-left">
+                        {icon}
+                        <span className="ae-island-pill-title">{session.title}</span>
+                    </span>
+                    <span className="ae-island-pill-side ae-island-pill-right">
+                        <span className="ae-island-pill-content">{content}</span>
+                        {icon}
+                    </span>
+                </button>
+            </div>
+        );
+    }
+
+    return (
+        <div className="ae-island-layer">
+            <div className="ae-island-card" data-paused={paused}>
+                <button type="button" className="ae-island-head" onClick={onToggle} title="Collapse Origin Island">
+                    {icon}
+                    <span className="ae-island-text">
+                        <span className="ae-island-title">{session.title}</span>
+                        <span className="ae-island-subtitle">{content}</span>
+                    </span>
+                    <span className="ae-island-subtext">{openEnded ? 'Elapsed' : 'Deep Work'}</span>
+                </button>
+                <div className="ae-island-body">
+                    <div className="ae-island-body-text">
+                        <span className="ae-island-kicker">{session.title}</span>
+                        <span className="ae-island-core">{content}</span>
+                    </div>
+                    {openEnded && <img className="ae-island-icon ae-island-big-icon" src={ISLAND_ICON} alt="" />}
+                </div>
+                {!openEnded && (
+                    <div className="ae-island-track" aria-hidden="true">
+                        <span style={{ width: `${progress}%` }} />
+                    </div>
+                )}
+                {demo && (
+                    <div className="ae-island-controls" onClick={(event) => event.stopPropagation()}>
+                        <button type="button" className="ae-island-btn" data-primary="true" onClick={onDemoPause}>
+                            {paused ? 'Resume' : 'Pause'}
+                        </button>
+                        <button type="button" className="ae-island-btn" data-danger="true" onClick={onDemoStop}>
+                            Stop
+                        </button>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 function AndroidEmu() {
     const [enabled, setEnabled] = useState(readInitialEnabled);
     const [presetId, setPresetId] = useState(PRESETS[0].id);
@@ -189,15 +321,19 @@ function AndroidEmu() {
     const [scale, setScale] = useState(1);
     const [reloadKey, setReloadKey] = useState(0);
 
+    const [liveIsland, setLiveIsland] = useState(null);
+    const [demoIsland, setDemoIsland] = useState(null);
+    const [islandExpanded, setIslandExpanded] = useState(false);
+    const [islandNow, setIslandNow] = useState(() => Date.now());
+    const islandIdRef = useRef(null);
+    const island = liveIsland || demoIsland;
+
     const stageRef = useRef(null);
     const frameRef = useRef(null);
     const optionsRef = useRef(options);
     optionsRef.current = options;
 
-    const preset = useMemo(
-        () => PRESETS.find((entry) => entry.id === presetId) || PRESETS[0],
-        [presetId]
-    );
+    const preset = useMemo(() => PRESETS.find((entry) => entry.id === presetId) || PRESETS[0], [presetId]);
 
     const previewSrc = useMemo(buildPreviewSrc, [reloadKey]);
     const clock = useClock();
@@ -273,6 +409,73 @@ function AndroidEmu() {
         if (enabled) applyLook();
     }, [enabled, applyLook, options, reloadKey]);
 
+    // The previewed app broadcasts its island session from inside the iframe.
+    useEffect(() => {
+        const onMessage = (event) => {
+            if (event.origin !== window.location.origin) return;
+            const data = event.data;
+            if (data?.source !== 'snowball:island') return;
+
+            if (data.action === 'update' && data.session) {
+                setLiveIsland(data.session);
+                // A real timer takes over from the demo session.
+                setDemoIsland(null);
+                // A fresh session starts collapsed, like OriginOS does.
+                if (islandIdRef.current !== data.session.id) {
+                    islandIdRef.current = data.session.id;
+                    setIslandExpanded(false);
+                }
+                return;
+            }
+            if (data.action === 'end') {
+                setLiveIsland((prev) => (prev && prev.kind === data.kind ? null : prev));
+            }
+        };
+        window.addEventListener('message', onMessage);
+        return () => window.removeEventListener('message', onMessage);
+    }, []);
+
+    // One-second tick; remaining is recomputed from the deadline, not decremented.
+    useEffect(() => {
+        if (!enabled || !options.island || !island) return undefined;
+        setIslandNow(Date.now());
+        const id = window.setInterval(() => setIslandNow(Date.now()), 1000);
+        return () => window.clearInterval(id);
+    }, [enabled, options.island, island]);
+
+    const toggleIsland = useCallback(() => setIslandExpanded((prev) => !prev), []);
+
+    const startIslandDemo = useCallback(() => {
+        const now = Date.now();
+        setDemoIsland({
+            kind: 'deepWork',
+            id: `preview-demo-${now}`,
+            title: 'CS',
+            state: 'running',
+            durationMs: ISLAND_DEMO_MS,
+            expectedEndAt: now + ISLAND_DEMO_MS,
+            remainingMs: ISLAND_DEMO_MS,
+            progress: 0
+        });
+        setIslandExpanded(true);
+    }, []);
+
+    const stopIslandDemo = useCallback(() => {
+        setDemoIsland(null);
+        setIslandExpanded(false);
+    }, []);
+
+    const toggleIslandDemoPause = useCallback(() => {
+        setDemoIsland((prev) => {
+            if (!prev) return prev;
+            if (prev.state === 'paused') {
+                const remaining = islandRemaining(prev, Date.now());
+                return { ...prev, state: 'running', expectedEndAt: Date.now() + remaining, remainingMs: remaining };
+            }
+            return { ...prev, state: 'paused', remainingMs: islandRemaining(prev, Date.now()) };
+        });
+    }, []);
+
     const handleBack = useCallback(() => {
         try {
             frameRef.current?.contentWindow?.history.back();
@@ -289,14 +492,8 @@ function AndroidEmu() {
         <>
             {enabled && (
                 <div className="ae-stage" ref={stageRef}>
-                    <div
-                        className="ae-device"
-                        style={{ transform: `scale(${scale})` }}
-                    >
-                        <div
-                            className="ae-screen"
-                            style={{ width: preset.width, height: preset.height }}
-                        >
+                    <div className="ae-device" style={{ transform: `scale(${scale})` }}>
+                        <div className="ae-screen" style={{ width: preset.width, height: preset.height }}>
                             <iframe
                                 key={reloadKey}
                                 ref={frameRef}
@@ -315,6 +512,18 @@ function AndroidEmu() {
                                         <BatteryIcon />
                                     </span>
                                 </div>
+                            )}
+
+                            {options.island && (
+                                <OriginIsland
+                                    session={island}
+                                    expanded={islandExpanded}
+                                    now={islandNow}
+                                    demo={Boolean(demoIsland && !liveIsland)}
+                                    onToggle={toggleIsland}
+                                    onDemoPause={toggleIslandDemoPause}
+                                    onDemoStop={stopIslandDemo}
+                                />
                             )}
 
                             {options.navBar && (
@@ -393,33 +602,64 @@ function AndroidEmu() {
                                 ['ripple', 'Material press feedback'],
                                 ['roboto', 'Roboto system font'],
                                 ['hideScrollbars', 'Hide scrollbars'],
-                                ['safeArea', 'Safe-area insets'],
+                                ['safeArea', 'Safe-area insets']
                             ].map(([key, label]) => (
                                 <label key={key} className="ae-option">
-                                    <input
-                                        type="checkbox"
-                                        checked={options[key]}
-                                        onChange={() => toggleOption(key)}
-                                    />
+                                    <input type="checkbox" checked={options[key]} onChange={() => toggleOption(key)} />
                                     {label}
                                 </label>
                             ))}
                         </div>
                     </fieldset>
 
-                    <button
-                        type="button"
-                        className="ae-restart"
-                        onClick={() => setReloadKey((prev) => prev + 1)}
-                    >
+                    <fieldset className="ae-panel-section">
+                        <legend className="ae-panel-label">Origin Island</legend>
+                        <div className="ae-options">
+                            <label className="ae-option">
+                                <input
+                                    type="checkbox"
+                                    checked={options.island}
+                                    onChange={() => toggleOption('island')}
+                                />
+                                Notch overlay
+                            </label>
+                        </div>
+                        <div className="ae-presets ae-island-seg">
+                            <button
+                                type="button"
+                                className="ae-preset"
+                                data-active={!islandExpanded}
+                                onClick={() => setIslandExpanded(false)}
+                            >
+                                Collapsed
+                            </button>
+                            <button
+                                type="button"
+                                className="ae-preset"
+                                data-active={islandExpanded}
+                                onClick={() => setIslandExpanded(true)}
+                            >
+                                Expanded
+                            </button>
+                        </div>
+                        <button
+                            type="button"
+                            className="ae-restart"
+                            onClick={demoIsland ? stopIslandDemo : startIslandDemo}
+                        >
+                            {demoIsland ? 'Stop demo session' : 'Start demo session'}
+                        </button>
+                    </fieldset>
+
+                    <button type="button" className="ae-restart" onClick={() => setReloadKey((prev) => prev + 1)}>
                         Restart preview app
                     </button>
 
                     <p className="ae-panel-note">
-                        <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> toggles the preview.
-                        The preview runs a second app instance on the same account in an
-                        iframe, so <code>vh</code> units and media queries resolve
-                        exactly as they do on a device. Tap the gesture pill to go back.
+                        <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> toggles the preview. The preview runs a second app
+                        instance on the same account in an iframe, so <code>vh</code> units and media queries resolve
+                        exactly as they do on a device. Tap the gesture pill to go back. The island mirrors a running
+                        Deep Work timer; the demo session exercises its pause and stop controls.
                     </p>
                 </aside>
             )}

@@ -61,7 +61,28 @@ Device checklist:
 9. Collapsed island around the camera cutout — **PASS** (user report).
 10. Ignore extras (stock Android/other OEM) — ordinary notification only — not yet reported.
 
-Deep Work integration is considered verified on the Y200e by user report; stock-Android fallback and permission denial remain untested. The later pause/target-duration build has **not** been device-tested yet.
+Deep Work integration is considered verified on the Y200e by user report; stock-Android fallback and permission denial remain untested. The pause/target-duration build and the subsequent number-conversion fix have **not** been device-tested yet.
+
+Known fix: Capacitor delivers JS numbers as `Integer`, while `PluginCall.getLong()` accepts only `Long`. Elapsed, remaining and progress were therefore discarded before this fix; the island showed only `Session started`. Converted via `asLong()` and covered by `IslandNumberTest.kt`.
+
+**Device observation (user screenshots, 2026-11-30, build before redesign):** expanded island showed `CS` / `16m 05s` plus a three-icon progress timeline with blue icon backgrounds. Collapsed pill showed only `CS`. The three icons are OriginOS rendering the `notification.superx.infos.nodeIcon` (two) and `indicatorIcon` (one) keys we supplied. Countdown was static. Evidence: two user screenshots. This confirms the progress template renders on OriginOS 6, but does not prove live refresh.
+
+The redesign below removes those icon keys, supplies a monotonically increasing `changedRecord`, and moves countdown updates to a native timestamp ticker. It has **not** been device-tested yet.
+
+## Redesign + live countdown (current build)
+
+**Cause of static countdown:** JS `setInterval` cannot be relied on while the WebView is backgrounded or the screen is locked; additionally `getLong()` discarded JS numbers, so remaining/progress never reached Kotlin. Both are fixed.
+
+**Timestamp contract:** JS sends `expectedEndAt` (absolute epoch ms), `durationMs` (target), `remainingMs` (only when paused) and `state`. Kotlin stores a `LiveSession` per kind and recomputes `remaining = expectedEndAt - System.currentTimeMillis()` on every update. Pausing snapshots `remainingMs` and stops ticking; resuming sends a fresh `expectedEndAt` and restarts the ticker. This avoids interval drift.
+
+**Update mechanism:** same notification id per kind; `NotificationManager.notify()` with `notification.superx.operation = 1` for updates, `0` for create, `2` + cancel for end. A main-thread `Handler` posts every 10 s while a targeted session runs. JS throttles its own syncs to 30 s, so the native ticker is the live clock. No foreground service: the app process stays alive while backgrounded; after process death or reboot, React restores the session from persisted `study_timer_state.timerControls` and reposts with a fresh end timestamp.
+
+**Island extras:** user reported the island disappeared from the notch when icon keys were removed, so all icon keys OriginOS uses for template resolution are restored (`baseInfos`, `capsule`, `infos`, `shortInfos`, both island sides). Only the repeated timeline nodes use a transparent drawable, so the three blue faces should be gone while the pill remains. `changedRecord` was restored to `0` to match the known-working payload. `baseInfos.content` is the large countdown, `baseInfos.subText = "Deep Work"` gives status, `capsule.content` carries subject + remaining, progress color is Snowball purple `#8B5CF6`, and the standard notification is tinted with the same color. OriginOS still controls final layout, dimensions and which keys render.
+
+**Android Preview island:** the dev-only Android Preview (`frontend/src/dev/AndroidEmu.*`, toggle with `Ctrl+Shift+A` or `?android=1`) draws an Origin Island overlay inside the emulated device matching the Vivo Y200e screenshots:
+- Collapsed pill: black capsule spanning the top center with `[icon] [subject]` on the left and `[content] [icon]` on the right.
+- Expanded card: pure black rounded card (`~85%` width) with a top row (`icon`, `title` + `content`, muted `subText` on the right) and a bottom body (`kicker` + large `core` time, plus a large rounded-square icon for open-ended base sessions or a `#8B5CF6` progress bar for timed sessions; demo sessions also expose Pause/Resume and Stop).
+- The previewed app mirrors its timer through `postMessage` from `IslandActivityService` (iframe only), and the overlay recomputes remaining from `expectedEndAt`. This is a desktop design aid — it does not prove what OriginOS renders.
 
 ## Limitations
 

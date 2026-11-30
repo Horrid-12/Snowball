@@ -1,12 +1,28 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 const IslandActivity = registerPlugin('IslandActivity');
-const MIN_UPDATE_MS = 10000;
+// Native plugin ticks every 10 s from the expected end timestamp; JS only sends
+// state changes and occasional resyncs.
+const MIN_UPDATE_MS = 30000;
 
 const active = new Map();
 const inFlight = new Set();
+const previewKinds = new Set();
 let permissionDenied = false;
 let actionListener = null;
+
+// The dev-only Android Preview hosts this app in an iframe; mirror session
+// state to it so the Origin Island overlay can be inspected without a device.
+function broadcastPreview(message) {
+    if (typeof window === 'undefined' || window.parent === window) return;
+    if (message.action === 'update') previewKinds.add(message.kind);
+    else if (!previewKinds.delete(message.kind)) return;
+    try {
+        window.parent.postMessage({ source: 'snowball:island', ...message }, window.location.origin);
+    } catch {
+        // Cross-origin parent; nothing to mirror to.
+    }
+}
 
 function normalize(input) {
     const kind = input.kind || 'deepWork';
@@ -19,6 +35,7 @@ function normalize(input) {
         elapsedMs: input.elapsedMs,
         durationMs: input.durationMs,
         remainingMs: input.remainingMs,
+        expectedEndAt: input.expectedEndAt,
         progress: input.progress,
         state: input.state || 'running',
         screen: input.screen || 'timer'
@@ -27,16 +44,13 @@ function normalize(input) {
 
 export const islandActivityService = {
     async sync(input = {}) {
-        if (Capacitor.getPlatform() !== 'android' || permissionDenied) return;
         const session = normalize(input);
-        if (!session.title) {
+        if (!session.title || session.state === 'completed') {
             await this.end(session.kind);
             return;
         }
-        if (session.state === 'completed') {
-            await this.end(session.kind);
-            return;
-        }
+        broadcastPreview({ action: 'update', kind: session.kind, session });
+        if (Capacitor.getPlatform() !== 'android' || permissionDenied) return;
 
         const previous = active.get(session.kind);
         if (inFlight.has(session.kind)) return;
@@ -53,6 +67,7 @@ export const islandActivityService = {
                 elapsedMs: session.elapsedMs,
                 durationMs: session.durationMs,
                 remainingMs: session.remainingMs,
+                expectedEndAt: session.expectedEndAt,
                 progress: session.progress,
                 state: session.state,
                 screen: session.screen
@@ -74,6 +89,7 @@ export const islandActivityService = {
     },
 
     async end(kind = 'deepWork') {
+        broadcastPreview({ action: 'end', kind });
         if (!active.has(kind)) return;
         active.delete(kind);
         try {

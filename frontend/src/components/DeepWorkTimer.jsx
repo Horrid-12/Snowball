@@ -928,15 +928,19 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         const control = timerControls[getActiveSessionId(active)];
         const elapsedMs = getElapsedMs(active, timerControls, now);
         const targetMs = control?.targetMs || null;
+        const remainingMs = targetMs ? Math.max(0, targetMs - elapsedMs) : null;
+        const paused = Boolean(control?.paused);
         islandActivityService.sync({
             id: active.id,
             kind: 'deepWork',
             subject: active.subject,
             startedAt: active.startedAt,
             elapsedMs,
-            remainingMs: targetMs ? Math.max(0, targetMs - elapsedMs) : undefined,
+            durationMs: targetMs || undefined,
+            remainingMs: remainingMs ?? undefined,
+            expectedEndAt: targetMs && !paused ? now + remainingMs : undefined,
             progress: targetMs ? Math.min(100, Math.round((elapsedMs * 100) / targetMs)) : undefined,
-            state: control?.paused ? 'paused' : 'running',
+            state: paused ? 'paused' : 'running',
             screen: 'timer'
         });
     }, [now, activeSessions, timerControls]);

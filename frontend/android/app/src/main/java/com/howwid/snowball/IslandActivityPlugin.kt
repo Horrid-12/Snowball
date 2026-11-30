@@ -9,8 +9,13 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.content.pm.PackageManager
 import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.max
+import kotlin.math.min
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -21,6 +26,28 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+
+/** Capacitor JSON numbers arrive as Integer/Long/Double; getLong() only accepts Long. */
+internal fun asLong(value: Any?, fallback: Long): Long = when (value) {
+    is Number -> value.toLong()
+    else -> fallback
+}
+
+internal data class LiveSession(
+    val kind: String,
+    val title: String,
+    val screen: String,
+    val targetMs: Long,
+    var expectedEndAt: Long,
+    var pausedRemainingMs: Long,
+    var paused: Boolean
+) {
+    fun remainingAt(now: Long): Long = if (paused) pausedRemainingMs else max(0L, expectedEndAt - now)
+
+    fun progressAt(remaining: Long): Int? = if (targetMs > 0) {
+        min(100, (max(0L, targetMs - remaining) * 100 / targetMs).toInt())
+    } else null
+}
 
 /**
  * Ongoing Snowball notification with optional vivo OriginOS "superx" extras.
@@ -57,6 +84,8 @@ class IslandActivityPlugin : Plugin() {
         private const val TEMPLATE_BASE = 1
         private const val TEMPLATE_PROGRESS = 2
         private const val TEMPLATE_TEXT_ICON = 4
+        private const val TICK_MS = 10_000L
+        private const val ACCENT_PURPLE = 0xFF8B5CF6.toInt()
 
         @Volatile
         private var instance: IslandActivityPlugin? = null
@@ -89,6 +118,9 @@ class IslandActivityPlugin : Plugin() {
     }
 
     private var pendingOperation = OP_CREATE
+    private val sessions = ConcurrentHashMap<String, LiveSession>()
+    private val tickers = ConcurrentHashMap<String, Runnable>()
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun load() {
         super.load()
@@ -104,6 +136,8 @@ class IslandActivityPlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
+        tickers.keys.forEach(::cancelTicker)
+        sessions.clear()
         if (instance === this) instance = null
         super.handleOnDestroy()
     }
@@ -134,7 +168,10 @@ class IslandActivityPlugin : Plugin() {
             call.reject("Notification manager unavailable")
             return
         }
-        val notificationId = idFor(call.getString("kind"))
+        val kind = call.getString("kind") ?: "deepWork"
+        val notificationId = idFor(kind)
+        cancelTicker(kind)
+        sessions.remove(kind)
         // Graceful OriginOS unmount: one final write with operation=2, then cancel.
         try {
             manager.notify(notificationId, buildNotification(OP_END, "", "", null, Icon.createWithResource(context, R.mipmap.ic_launcher)).build())
@@ -177,39 +214,78 @@ class IslandActivityPlugin : Plugin() {
             return
         }
 
-        val kind = call.getString("kind")
-        val notificationId = idFor(kind)
+        val kind = call.getString("kind")?.takeIf { it.isNotBlank() } ?: "deepWork"
         val subject = call.getString("title")?.takeIf { it.isNotBlank() }
             ?: call.getString("subject")?.takeIf { it.isNotBlank() }
             ?: "Deep Work"
-        val remaining = longValue(call, "remainingMs", -1L)
-        val baseContent = call.getString("content")?.takeIf { it.isNotBlank() }
-            ?: if (remaining >= 0) formatElapsed(remaining) else formatElapsed(longValue(call, "elapsedMs", 0L))
-        val state = call.getString("state") ?: "running"
-        val content = if (state == "paused") "Paused · $baseContent" else baseContent
         val screen = call.getString("screen") ?: "timer"
-        val progress = longValue(call, "progress", -1L).let { if (it in 0..100) it.toInt() else null }
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        if (manager == null) {
-            call.reject("Notification manager unavailable")
-            return
-        }
-
-        createChannel(manager)
+        val targetMs = max(0L, longValue(call, "durationMs", longValue(call, "targetMs", -1L)))
+        val paused = call.getString("state") == "paused"
+        val suppliedRemaining = longValue(call, "remainingMs", -1L)
+        val expectedEndAt = longValue(call, "expectedEndAt", -1L)
+        val previous = sessions[kind]
+        val session = LiveSession(
+            kind = kind,
+            title = subject,
+            screen = screen,
+            targetMs = targetMs,
+            expectedEndAt = if (expectedEndAt > 0) expectedEndAt else System.currentTimeMillis() + suppliedRemaining,
+            pausedRemainingMs = if (paused && suppliedRemaining >= 0) suppliedRemaining else (previous?.pausedRemainingMs ?: 0L),
+            paused = paused
+        )
+        sessions[kind] = session
         if (operation == OP_CREATE) registerScene()
 
+        val result = publish(session, operation)
+        if (paused || targetMs <= 0) cancelTicker(kind) else if (!tickers.containsKey(kind)) scheduleTicker(kind)
+        result.put("operation", operation)
+        result.put("originExtrasApplied", true)
+        call.resolve(result)
+    }
+
+    /** Posts (or updates) a session's notification; no JS involvement. */
+    private fun publish(session: LiveSession, operation: Int): JSObject {
         val result = JSObject()
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        if (manager == null) {
+            result.put("posted", false)
+            return result
+        }
+        createChannel(manager)
+        val remaining = session.remainingAt(System.currentTimeMillis())
+        val progress = session.progressAt(remaining)
+        val content = if (session.paused) "Paused · ${formatElapsed(remaining)}" else formatElapsed(remaining)
         try {
             val icon = Icon.createWithResource(context, R.mipmap.ic_launcher)
-            manager.notify(notificationId, buildNotification(operation, subject, content, progress, icon, screen, kind ?: "deepWork", state == "paused").build())
+            manager.notify(
+                idFor(session.kind),
+                buildNotification(operation, session.title, content, progress, icon, session.screen, session.kind, session.paused).build()
+            )
             result.put("posted", true)
         } catch (e: Exception) {
             Log.w(TAG, "Unable to post notification", e)
             result.put("posted", false)
         }
-        result.put("operation", operation)
-        result.put("originExtrasApplied", true)
-        call.resolve(result)
+        return result
+    }
+
+    /** Native clock: keeps the notification live while WebView JS may be suspended. */
+    private fun scheduleTicker(kind: String) {
+        cancelTicker(kind)
+        val ticker = object : Runnable {
+            override fun run() {
+                val session = sessions[kind]
+                if (session == null || session.paused) return
+                publish(session, OP_UPDATE)
+                handler.postDelayed(this, TICK_MS)
+            }
+        }
+        tickers[kind] = ticker
+        handler.postDelayed(ticker, TICK_MS)
+    }
+
+    private fun cancelTicker(kind: String) {
+        tickers.remove(kind)?.let(handler::removeCallbacks)
     }
 
     private fun createChannel(manager: NotificationManager) {
@@ -250,6 +326,7 @@ class IslandActivityPlugin : Plugin() {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setColor(ACCENT_PURPLE)
         if (progress != null && operation != OP_END) builder.setProgress(100, progress, false)
         if (operation != OP_END) {
             val toggleAction = if (paused) "resume" to "Resume" else "pause" to "Pause"
@@ -300,9 +377,14 @@ class IslandActivityPlugin : Plugin() {
         extras.putInt("notification.superx.changedRecord", 0)
         extras.putParcelable("notification.superx.clickResp", open)
 
+        // OriginOS uses these icon keys to resolve the island template. Missing
+        // them makes the island disappear entirely; the repeated timeline nodes
+        // get a transparent icon so only one badge stays visible.
         val baseInfos = Bundle()
         baseInfos.putCharSequence("notification.superx.baseInfos.title", subject)
         baseInfos.putCharSequence("notification.superx.baseInfos.content", content)
+        baseInfos.putInt("notification.superx.baseInfos.subInfo", 1)
+        baseInfos.putString("notification.superx.baseInfos.subText", "Deep Work")
         baseInfos.putParcelable("notification.superx.baseInfos.icon", icon)
         extras.putBundle("notification.superx.baseInfos", baseInfos)
 
@@ -312,11 +394,13 @@ class IslandActivityPlugin : Plugin() {
         capsule.putParcelable("notification.superx.capsule.icon", icon)
         extras.putBundle("notification.superx.capsule", capsule)
 
+        val blankIcon = Icon.createWithResource(context, R.drawable.island_transparent)
         val infos = Bundle()
         if (progress != null) {
             infos.putInt("notification.superx.infos.progress", progress)
-            infos.putParcelableArrayList("notification.superx.infos.nodeIcon", arrayListOf(icon, icon))
-            infos.putParcelable("notification.superx.infos.indicatorIcon", icon)
+            infos.putInt("notification.superx.infos.progressColor", ACCENT_PURPLE)
+            infos.putParcelableArrayList("notification.superx.infos.nodeIcon", arrayListOf(blankIcon, blankIcon))
+            infos.putParcelable("notification.superx.infos.indicatorIcon", blankIcon)
             infos.putInt("notification.superx.infos.indicatorLoc", 1)
         } else {
             infos.putString("notification.superx.infos.describe", subject)
@@ -342,12 +426,14 @@ class IslandActivityPlugin : Plugin() {
         if (progress != null) {
             right.putInt("island.superx.rightInfo.progressValue", progress)
             right.putInt("island.superx.rightInfo.progressState", 0)
+            right.putInt("island.superx.rightInfo.progressColor", ACCENT_PURPLE)
         } else {
             right.putString("island.superx.rightInfo.content", content)
             right.putParcelable("island.superx.rightInfo.icon", icon)
         }
         island.putBundle("island.superx.rightInfo", right)
         extras.putBundle("notification.superx.island", island)
+        // Accent lime is used by the standard notification's progress tint where supported.
         return extras
     }
 
@@ -371,9 +457,8 @@ class IslandActivityPlugin : Plugin() {
         }.onFailure { Log.d(TAG, "OriginOS scene registration unavailable", it) }
     }
 
-    // Capacitor JSON numbers arrive as Integer/Long/Double; getLong() only accepts Long.
     private fun longValue(call: PluginCall, key: String, fallback: Long): Long =
-        call.getDouble(key, fallback.toDouble())?.toLong() ?: fallback
+        asLong(call.getData().opt(key), fallback)
 
     private fun formatElapsed(ms: Long): String {
         if (ms <= 0) return "Session started"
