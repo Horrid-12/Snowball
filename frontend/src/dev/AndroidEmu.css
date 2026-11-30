@@ -421,7 +421,7 @@ html.ae-active body {
 
 .ae-island-layer {
     position: absolute;
-    top: 4px;
+    top: 5px;
     left: 0;
     right: 0;
     z-index: 5;
@@ -431,12 +431,17 @@ html.ae-active body {
     font-family: "Roboto", system-ui, sans-serif;
 }
 
+.ae-island-stack {
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
 .ae-island-icon {
     flex: none;
-    width: 26px;
-    height: 26px;
+    width: 22px;
+    height: 22px;
     border-radius: 7px;
-    background: #0c51de;
     object-fit: cover;
 }
 
@@ -444,80 +449,58 @@ html.ae-active body {
     pointer-events: auto;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: calc(100% - 120px);
-    height: 24px;
-    padding: 3px 5px;
+    gap: 7px;
+    max-width: calc(100% - 116px);
+    padding: 4px 11px 4px 5px;
     border: 0;
     border-radius: 999px;
-    background: #000000;
-    color: #ffffff;
+    background: #060608;
+    color: #f7f5f0;
     cursor: pointer;
-    box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.9);
-}
-
-.ae-island-pill-side {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-}
-
-.ae-island-pill-left {
-    flex: 0 1 auto;
-}
-
-.ae-island-pill-right {
-    flex: 1 1 auto;
-    justify-content: flex-end;
+    box-shadow: 0 5px 16px -6px rgba(0, 0, 0, 0.85);
 }
 
 .ae-island-pill .ae-island-icon {
     width: 18px;
     height: 18px;
-    border-radius: 5px;
+    border-radius: 6px;
 }
 
 .ae-island-pill-title {
-    max-width: 68px;
+    max-width: 74px;
     overflow: hidden;
-    color: #ffffff;
+    color: #f7f5f0;
+    font-size: 11px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ae-island-pill-time {
+    color: #e5ff64;
     font-size: 11px;
     font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.ae-island-pill-content {
-    overflow: hidden;
-    color: #ffffff;
-    font-size: 11px;
-    font-weight: 400;
     font-variant-numeric: tabular-nums;
-    text-align: right;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
-.ae-island-pill[data-paused="true"] .ae-island-pill-content {
+.ae-island-pill[data-paused="true"] .ae-island-pill-time {
     color: #ff795c;
 }
 
 .ae-island-card {
     pointer-events: auto;
-    width: calc(100% - 56px);
-    padding: 15px 16px 16px;
+    width: calc(100% - 20px);
+    padding: 12px 15px 13px;
     border-radius: 26px;
-    background: #000000;
-    color: #ffffff;
-    box-shadow: 0 20px 45px -14px rgba(0, 0, 0, 0.92);
+    background: #060608;
+    color: #f7f5f0;
+    box-shadow: 0 20px 45px -14px rgba(0, 0, 0, 0.9);
 }
 
 .ae-island-head {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
     width: 100%;
     padding: 0;
     border: 0;
@@ -536,95 +519,59 @@ html.ae-active body {
 
 .ae-island-text {
     display: flex;
-    flex: 1;
     flex-direction: column;
     min-width: 0;
 }
 
 .ae-island-title {
     overflow: hidden;
-    color: #ffffff;
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 1.25;
+    color: #f7f5f0;
+    font-size: 12px;
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.ae-island-subtitle {
-    overflow: hidden;
-    color: #b4b4b8;
-    font-size: 11.5px;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.25;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.ae-island-status {
+    color: #a78bfa;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
 }
 
-.ae-island-subtext {
-    flex: none;
-    max-width: 62px;
-    overflow: hidden;
-    align-self: flex-start;
-    color: #52525b;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.2;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.ae-island-live {
+    width: 6px;
+    height: 6px;
+    margin-left: auto;
+    border-radius: 50%;
+    background: #e5ff64;
+    box-shadow: 0 0 8px rgba(229, 255, 100, 0.75);
 }
 
-.ae-island-card[data-paused="true"] .ae-island-subtitle {
+.ae-island-card[data-paused="true"] .ae-island-status {
     color: #ff795c;
 }
 
-.ae-island-body {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 12px;
-    margin-top: 16px;
+.ae-island-card[data-paused="true"] .ae-island-live {
+    background: #ff795c;
+    box-shadow: 0 0 8px rgba(255, 121, 92, 0.7);
 }
 
-.ae-island-body-text {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-}
-
-.ae-island-kicker {
-    overflow: hidden;
-    color: #a1a1aa;
-    font-size: 11px;
-    font-weight: 400;
-    line-height: 1.25;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.ae-island-core {
-    margin-top: 2px;
-    color: #ffffff;
-    font-size: 20px;
-    font-weight: 400;
+.ae-island-clock {
+    margin: 3px 0 9px;
+    font-size: 34px;
+    font-weight: 300;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
-    line-height: 1.15;
-}
-
-.ae-island-big-icon {
-    width: 42px;
-    height: 42px;
-    border-radius: 10px;
+    letter-spacing: 0.01em;
+    line-height: 1.05;
 }
 
 .ae-island-track {
     height: 4px;
-    margin-top: 12px;
     overflow: hidden;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.12);
 }
 
 .ae-island-track > span {

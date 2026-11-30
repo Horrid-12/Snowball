@@ -918,31 +918,35 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         return () => window.clearInterval(interval);
     }, []);
 
-    // Mirror the primary active session into the Android live activity.
+    // Mirror all active sessions into the Android live activities / Origin Island.
     useEffect(() => {
-        const active = activeSessions[0];
-        if (!active) {
-            islandActivityService.end('deepWork');
+        if (activeSessions.length === 0) {
+            islandActivityService.syncGroup('deepWork', []);
             return;
         }
-        const control = timerControls[getActiveSessionId(active)];
-        const elapsedMs = getElapsedMs(active, timerControls, now);
-        const targetMs = control?.targetMs || null;
-        const remainingMs = targetMs ? Math.max(0, targetMs - elapsedMs) : null;
-        const paused = Boolean(control?.paused);
-        islandActivityService.sync({
-            id: active.id,
-            kind: 'deepWork',
-            subject: active.subject,
-            startedAt: active.startedAt,
-            elapsedMs,
-            durationMs: targetMs || undefined,
-            remainingMs: remainingMs ?? undefined,
-            expectedEndAt: targetMs && !paused ? now + remainingMs : undefined,
-            progress: targetMs ? Math.min(100, Math.round((elapsedMs * 100) / targetMs)) : undefined,
-            state: paused ? 'paused' : 'running',
-            screen: 'timer'
+        const descriptors = activeSessions.map((active) => {
+            const canonicalId = getActiveSessionId(active);
+            const control = timerControls[canonicalId];
+            const elapsedMs = getElapsedMs(active, timerControls, now);
+            const targetMs = control?.targetMs || null;
+            const remainingMs = targetMs ? Math.max(0, targetMs - elapsedMs) : null;
+            const paused = Boolean(control?.paused);
+            return {
+                id: canonicalId,
+                key: `deepWork:${canonicalId}`,
+                kind: 'deepWork',
+                subject: active.subject,
+                startedAt: active.startedAt,
+                elapsedMs,
+                durationMs: targetMs || undefined,
+                remainingMs: remainingMs ?? undefined,
+                expectedEndAt: targetMs && !paused ? now + remainingMs : undefined,
+                progress: targetMs ? Math.min(100, Math.round((elapsedMs * 100) / targetMs)) : undefined,
+                state: paused ? 'paused' : 'running',
+                screen: 'timer'
+            };
         });
+        islandActivityService.syncGroup('deepWork', descriptors);
     }, [now, activeSessions, timerControls]);
 
     // Finish a targeted session when its clock runs out.
@@ -1017,13 +1021,17 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
         activeSessions.forEach((active) => {
             const startedAt = new Date(active.startedAt).getTime();
-            const duration = Math.max(0, Math.min(now, dayEnd.getTime()) - Math.max(startedAt, dayStart.getTime()));
+            const dayStartMs = dayStart.getTime();
+            const endMs = Math.min(now, dayEnd.getTime());
+            const duration = startedAt >= dayStartMs
+                ? getElapsedMs(active, timerControls, endMs)
+                : Math.min(getElapsedMs(active, timerControls, endMs), Math.max(0, endMs - dayStartMs));
             bySubject[active.subject] = (bySubject[active.subject] || 0) + duration;
         });
 
         const total = Object.values(bySubject).reduce((sum, value) => sum + value, 0);
         return { total, bySubject };
-    }, [activeSessions, dayEnd, dayStart, now, sessions]);
+    }, [activeSessions, dayEnd, dayStart, now, sessions, timerControls]);
 
     const totalActiveElapsed = activeSessions.reduce((sum, active) => {
         return sum + getElapsedMs(active, timerControls, now);
@@ -1119,21 +1127,30 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         bumpIntent();
     };
 
-    const togglePauseTimer = (activeId) => {
+    const setTimerPaused = (activeId, paused) => {
         const active = activeSessions.find((s) => s.id === activeId || getActiveSessionId(s) === activeId);
         if (!active) return;
         const id = getActiveSessionId(active);
         setTimerControls((prev) => {
             const control = normalizeControls(prev)[id] || { targetMs: null, accumulatedMs: 0, resumedAt: active.startedAt, paused: false };
+            if (control.paused === paused) return prev;
             const now = Date.now();
             return {
                 ...prev,
-                [id]: control.paused
-                    ? { ...control, resumedAt: new Date(now).toISOString(), paused: false }
-                    : { ...control, accumulatedMs: getElapsedMs(active, prev, now), paused: true }
+                [id]: paused
+                    ? { ...control, accumulatedMs: getElapsedMs(active, prev, now), paused: true }
+                    : { ...control, resumedAt: new Date(now).toISOString(), paused: false }
             };
         });
         bumpIntent();
+    };
+
+    const togglePauseTimer = (activeId) => {
+        const active = activeSessions.find((s) => s.id === activeId || getActiveSessionId(s) === activeId);
+        if (!active) return;
+        const id = getActiveSessionId(active);
+        const paused = Boolean(timerControlsRef.current[id]?.paused);
+        setTimerPaused(active.id, !paused);
     };
 
     const stopTimer = async (activeId) => {
@@ -1169,16 +1186,20 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         bumpIntent();
     };
 
-    actionsRef.current = { togglePauseTimer, stopTimer };
+    actionsRef.current = { setTimerPaused, stopTimer };
 
     useEffect(() => {
         if (islandActionOwner) return undefined;
         islandActionOwner = true;
         let handle;
-        islandActivityService.onAction(({ kind, action }) => {
-            const active = activeSessionsRef.current[0];
-            if (kind !== 'deepWork' || !active || !actionsRef.current) return;
-            if (action === 'pause' || action === 'resume') actionsRef.current.togglePauseTimer(active.id);
+        islandActivityService.onAction(({ kind, id, action }) => {
+            if (kind !== 'deepWork' || !actionsRef.current) return;
+            const active = id
+                ? activeSessionsRef.current.find((s) => s.id === id || getActiveSessionId(s) === id)
+                : activeSessionsRef.current[0];
+            if (!active) return;
+            if (action === 'pause') actionsRef.current.setTimerPaused(active.id, true);
+            if (action === 'resume') actionsRef.current.setTimerPaused(active.id, false);
             if (action === 'stop') actionsRef.current.stopTimer(active.id);
         }).then((listener) => { handle = listener; }).catch(() => {});
         return () => {

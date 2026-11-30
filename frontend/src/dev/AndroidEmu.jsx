@@ -239,19 +239,18 @@ const islandProgress = (session, remaining) => {
     return Number.isFinite(session.progress) ? Math.min(100, Math.max(0, session.progress)) : 0;
 };
 
-function OriginIsland({ session, expanded, now, demo, onToggle, onDemoPause, onDemoStop }) {
-    if (!session) return null;
+function OriginIsland({ sessions, expanded, now, onToggle, onPause, onStop }) {
+    if (!sessions || sessions.length === 0) return null;
 
-    const remaining = islandRemaining(session, now);
-    const progress = islandProgress(session, remaining);
-    const paused = session.state === 'paused';
-    // Open-ended sessions have no deadline; the native notification shows elapsed.
-    const openEnded = !session.durationMs && !session.expectedEndAt;
-    const clock = islandClock(openEnded ? Math.max(0, session.elapsedMs ?? 0) : remaining);
-    const content = paused ? `Paused · ${clock}` : clock;
+    const primary = sessions[0];
+    const extraCount = sessions.length - 1;
     const icon = <img className="ae-island-icon" src={ISLAND_ICON} alt="" />;
 
     if (!expanded) {
+        const remaining = islandRemaining(primary, now);
+        const paused = primary.state === 'paused';
+        const openEnded = !primary.durationMs && !primary.expectedEndAt;
+        const display = openEnded ? Math.max(0, primary.elapsedMs ?? 0) : remaining;
         return (
             <div className="ae-island-layer">
                 <button
@@ -261,53 +260,70 @@ function OriginIsland({ session, expanded, now, demo, onToggle, onDemoPause, onD
                     onClick={onToggle}
                     title="Origin Island (collapsed) — click to expand"
                 >
-                    <span className="ae-island-pill-side ae-island-pill-left">
-                        {icon}
-                        <span className="ae-island-pill-title">{session.title}</span>
+                    {icon}
+                    <span className="ae-island-pill-title">
+                        {primary.title}
+                        {extraCount > 0 ? ` +${extraCount}` : ''}
                     </span>
-                    <span className="ae-island-pill-side ae-island-pill-right">
-                        <span className="ae-island-pill-content">{content}</span>
-                        {icon}
-                    </span>
+                    <span className="ae-island-pill-time">{islandClock(display)}</span>
                 </button>
             </div>
         );
     }
 
     return (
-        <div className="ae-island-layer">
-            <div className="ae-island-card" data-paused={paused}>
-                <button type="button" className="ae-island-head" onClick={onToggle} title="Collapse Origin Island">
-                    {icon}
-                    <span className="ae-island-text">
-                        <span className="ae-island-title">{session.title}</span>
-                        <span className="ae-island-subtitle">{content}</span>
-                    </span>
-                    <span className="ae-island-subtext">{openEnded ? 'Elapsed' : 'Deep Work'}</span>
-                </button>
-                <div className="ae-island-body">
-                    <div className="ae-island-body-text">
-                        <span className="ae-island-kicker">{session.title}</span>
-                        <span className="ae-island-core">{content}</span>
-                    </div>
-                    {openEnded && <img className="ae-island-icon ae-island-big-icon" src={ISLAND_ICON} alt="" />}
-                </div>
-                {!openEnded && (
-                    <div className="ae-island-track" aria-hidden="true">
-                        <span style={{ width: `${progress}%` }} />
-                    </div>
-                )}
-                {demo && (
-                    <div className="ae-island-controls" onClick={(event) => event.stopPropagation()}>
-                        <button type="button" className="ae-island-btn" data-primary="true" onClick={onDemoPause}>
-                            {paused ? 'Resume' : 'Pause'}
+        <div className="ae-island-layer ae-island-stack">
+            {sessions.map((session) => {
+                const remaining = islandRemaining(session, now);
+                const progress = islandProgress(session, remaining);
+                const paused = session.state === 'paused';
+                // Open-ended sessions have no deadline; the native notification shows elapsed.
+                const openEnded = !session.durationMs && !session.expectedEndAt;
+                const display = openEnded ? Math.max(0, session.elapsedMs ?? 0) : remaining;
+                return (
+                    <div key={session.key || session.id} className="ae-island-card" data-paused={paused}>
+                        <button
+                            type="button"
+                            className="ae-island-head"
+                            onClick={onToggle}
+                            title="Collapse Origin Island"
+                        >
+                            {icon}
+                            <span className="ae-island-text">
+                                <span className="ae-island-title">{session.title}</span>
+                                <span className="ae-island-status">
+                                    {paused ? 'Paused' : openEnded ? 'Elapsed' : 'Deep Work'}
+                                </span>
+                            </span>
+                            <span className="ae-island-live" aria-hidden="true" />
                         </button>
-                        <button type="button" className="ae-island-btn" data-danger="true" onClick={onDemoStop}>
-                            Stop
-                        </button>
+                        <div className="ae-island-clock">{islandClock(display)}</div>
+                        {!openEnded && (
+                            <div className="ae-island-track" aria-hidden="true">
+                                <span style={{ width: `${progress}%` }} />
+                            </div>
+                        )}
+                        <div className="ae-island-controls" onClick={(event) => event.stopPropagation()}>
+                            <button
+                                type="button"
+                                className="ae-island-btn"
+                                data-primary="true"
+                                onClick={() => onPause(session)}
+                            >
+                                {paused ? 'Resume' : 'Pause'}
+                            </button>
+                            <button
+                                type="button"
+                                className="ae-island-btn"
+                                data-danger="true"
+                                onClick={() => onStop(session)}
+                            >
+                                Stop
+                            </button>
+                        </div>
                     </div>
-                )}
-            </div>
+                );
+            })}
         </div>
     );
 }
@@ -321,12 +337,15 @@ function AndroidEmu() {
     const [scale, setScale] = useState(1);
     const [reloadKey, setReloadKey] = useState(0);
 
-    const [liveIsland, setLiveIsland] = useState(null);
+    const [liveIslands, setLiveIslands] = useState([]);
     const [demoIsland, setDemoIsland] = useState(null);
     const [islandExpanded, setIslandExpanded] = useState(false);
     const [islandNow, setIslandNow] = useState(() => Date.now());
     const islandIdRef = useRef(null);
-    const island = liveIsland || demoIsland;
+    const islands = useMemo(
+        () => (liveIslands.length > 0 ? liveIslands : demoIsland ? [demoIsland] : []),
+        [liveIslands, demoIsland]
+    );
 
     const stageRef = useRef(null);
     const frameRef = useRef(null);
@@ -409,15 +428,35 @@ function AndroidEmu() {
         if (enabled) applyLook();
     }, [enabled, applyLook, options, reloadKey]);
 
-    // The previewed app broadcasts its island session from inside the iframe.
+    // The previewed app broadcasts its island session(s) from inside the iframe.
     useEffect(() => {
         const onMessage = (event) => {
             if (event.origin !== window.location.origin) return;
             const data = event.data;
             if (data?.source !== 'snowball:island') return;
 
+            if (data.action === 'syncGroup' && Array.isArray(data.sessions)) {
+                setLiveIslands(data.sessions);
+                if (data.sessions.length > 0) {
+                    setDemoIsland(null);
+                    const primaryId = data.sessions[0].id;
+                    if (islandIdRef.current !== primaryId) {
+                        islandIdRef.current = primaryId;
+                        setIslandExpanded(false);
+                    }
+                } else {
+                    islandIdRef.current = null;
+                }
+                return;
+            }
             if (data.action === 'update' && data.session) {
-                setLiveIsland(data.session);
+                setLiveIslands((prev) => {
+                    const idx = prev.findIndex((s) => (s.key || s.id) === (data.session.key || data.session.id));
+                    if (idx === -1) return [...prev, data.session];
+                    const next = [...prev];
+                    next[idx] = data.session;
+                    return next;
+                });
                 // A real timer takes over from the demo session.
                 setDemoIsland(null);
                 // A fresh session starts collapsed, like OriginOS does.
@@ -428,7 +467,9 @@ function AndroidEmu() {
                 return;
             }
             if (data.action === 'end') {
-                setLiveIsland((prev) => (prev && prev.kind === data.kind ? null : prev));
+                setLiveIslands((prev) =>
+                    prev.filter((s) => (data.key ? (s.key || s.id) !== data.key : s.kind !== data.kind))
+                );
             }
         };
         window.addEventListener('message', onMessage);
@@ -437,11 +478,11 @@ function AndroidEmu() {
 
     // One-second tick; remaining is recomputed from the deadline, not decremented.
     useEffect(() => {
-        if (!enabled || !options.island || !island) return undefined;
+        if (!enabled || !options.island || islands.length === 0) return undefined;
         setIslandNow(Date.now());
         const id = window.setInterval(() => setIslandNow(Date.now()), 1000);
         return () => window.clearInterval(id);
-    }, [enabled, options.island, island]);
+    }, [enabled, options.island, islands]);
 
     const toggleIsland = useCallback(() => setIslandExpanded((prev) => !prev), []);
 
@@ -475,6 +516,39 @@ function AndroidEmu() {
             return { ...prev, state: 'paused', remainingMs: islandRemaining(prev, Date.now()) };
         });
     }, []);
+
+    const sendPreviewAction = useCallback((session, action) => {
+        try {
+            frameRef.current?.contentWindow?.postMessage(
+                { source: 'snowball:island-action', kind: session.kind, id: session.id, action },
+                window.location.origin
+            );
+        } catch {
+            /* cross-origin frame */
+        }
+    }, []);
+
+    const handleIslandPause = useCallback(
+        (session) => {
+            if (liveIslands.length > 0) {
+                sendPreviewAction(session, session.state === 'paused' ? 'resume' : 'pause');
+                return;
+            }
+            toggleIslandDemoPause();
+        },
+        [liveIslands.length, sendPreviewAction, toggleIslandDemoPause]
+    );
+
+    const handleIslandStop = useCallback(
+        (session) => {
+            if (liveIslands.length > 0) {
+                sendPreviewAction(session, 'stop');
+                return;
+            }
+            stopIslandDemo();
+        },
+        [liveIslands.length, sendPreviewAction, stopIslandDemo]
+    );
 
     const handleBack = useCallback(() => {
         try {
@@ -516,13 +590,12 @@ function AndroidEmu() {
 
                             {options.island && (
                                 <OriginIsland
-                                    session={island}
+                                    sessions={islands}
                                     expanded={islandExpanded}
                                     now={islandNow}
-                                    demo={Boolean(demoIsland && !liveIsland)}
                                     onToggle={toggleIsland}
-                                    onDemoPause={toggleIslandDemoPause}
-                                    onDemoStop={stopIslandDemo}
+                                    onPause={handleIslandPause}
+                                    onStop={handleIslandStop}
                                 />
                             )}
 

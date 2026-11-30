@@ -8,8 +8,11 @@ class IslandActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != IslandActivityPlugin.ACTION_BROADCAST) return
         IslandActivityPlugin.onNotificationAction(
-            intent.getStringExtra("kind"),
-            intent.getStringExtra("action")
+            context,
+            intent.getStringExtra(IslandNotifier.EXTRA_KEY),
+            intent.getStringExtra(IslandNotifier.EXTRA_KIND),
+            intent.getStringExtra(IslandNotifier.EXTRA_SESSION_ID),
+            intent.getStringExtra(IslandNotifier.EXTRA_ACTION)
         )
     }
 }
