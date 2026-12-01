@@ -51,7 +51,8 @@ internal data class LiveSession(
     var pausedElapsedMs: Long,
     var paused: Boolean,
     var revision: Int = 0,
-    var lastPublishedSecond: Long = -1L
+    var lastPublishedSecond: Long = -1L,
+    @Volatile var cancelled: Boolean = false
 ) {
     fun remainingAt(now: Long): Long = if (paused) pausedRemainingMs else max(0L, expectedEndAt - now)
 
@@ -89,11 +90,14 @@ internal object IslandSessionStore {
     private const val ID_ACTIVE_TASK = 2404
     private const val ID_DYNAMIC_START = 2410
 
+    val lock = Any()
     val sessions = ConcurrentHashMap<String, LiveSession>()
     private val allocatedIds = ConcurrentHashMap<String, Int>()
 
     @Volatile
     var serviceRunning: Boolean = false
+
+    fun activeIds(): Set<Int> = sessions.keys.map { idFor(it, sessions[it]?.kind) }.toSet()
 
     fun idFor(key: String?, kind: String? = null): Int {
         val effectiveKey = key?.takeIf { it.isNotBlank() } ?: kind ?: "deepWork"
@@ -144,6 +148,8 @@ internal object IslandNotifier {
     private const val CAPSULE_BG = 0xFF221D35.toInt()
     private const val CAPSULE_BG_PAUSED = 0xFF2D1A18.toInt()
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     fun createChannel(manager: NotificationManager) {
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(CHANNEL_ID, "Live Activity", NotificationManager.IMPORTANCE_LOW).apply {
@@ -155,15 +161,51 @@ internal object IslandNotifier {
     }
 
     fun publish(context: Context, session: LiveSession, operation: Int): Boolean {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
-        createChannel(manager)
-        return try {
-            val id = IslandSessionStore.idFor(session.key, session.kind)
-            manager.notify(id, buildForSession(context, session, operation, id))
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "Unable to post notification", e)
-            false
+        synchronized(IslandSessionStore.lock) {
+            if (session.cancelled) return false
+            val current = IslandSessionStore.sessions[session.key]
+            if (current !== session) return false
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            createChannel(manager)
+            return try {
+                val id = IslandSessionStore.idFor(session.key, session.kind)
+                manager.notify(id, buildForSession(context, session, operation, id))
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to post notification", e)
+                false
+            }
+        }
+    }
+
+    fun endAndCancel(context: Context, key: String, kind: String, revision: Int, notificationId: Int) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching { manager.notify(notificationId, buildEndNotification(context, key, kind, revision, notificationId)) }
+            .onFailure { Log.w(TAG, "End hint failed", it) }
+        runCatching { manager.cancel(notificationId) }
+            .onFailure { Log.w(TAG, "Cancel failed", it) }
+        // Safety sweep: if OriginOS SystemUI was mid-transition between OP_END and cancel,
+        // ensure the notification is still cancelled 150 ms later (unless a new session claimed the ID).
+        mainHandler.postDelayed({
+            val stillInUse = synchronized(IslandSessionStore.lock) {
+                notificationId in IslandSessionStore.activeIds()
+            }
+            if (!stillInUse) {
+                runCatching { manager.cancel(notificationId) }
+            }
+        }, 150L)
+    }
+
+    fun sweepOrphanedNotifications(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val activeIds = synchronized(IslandSessionStore.lock) { IslandSessionStore.activeIds() }
+        runCatching {
+            manager.activeNotifications
+                .filter { it.notification.channelId == CHANNEL_ID && it.id !in activeIds }
+                .forEach { orphan ->
+                    runCatching { manager.notify(orphan.id, buildEndNotification(context, "", "deepWork", Int.MAX_VALUE, orphan.id)) }
+                    runCatching { manager.cancel(orphan.id) }
+                }
         }
     }
 
@@ -343,7 +385,7 @@ internal object IslandNotifier {
 
         val extras = Bundle()
         extras.putInt("notification.superx.operation", operation)
-        extras.putBoolean("notification.superx.showNotify", true)
+        extras.putBoolean("notification.superx.showNotify", operation != IslandActivityPlugin.OP_END)
         extras.putInt("notification.superx.template", TEMPLATE_BASE)
         extras.putString("notification.superx.scene", SCENE)
         extras.putInt("notification.superx.changedRecord", revision)
@@ -473,47 +515,55 @@ class IslandActivityPlugin : Plugin() {
 
         private fun handleNativeAction(context: Context, key: String, kind: String, action: String) {
             val now = System.currentTimeMillis()
-            val session = IslandSessionStore.sessions[key]
             when (action) {
-                "pause" -> if (session != null && !session.paused) {
-                    session.pausedRemainingMs = session.remainingAt(now)
-                    session.pausedElapsedMs = session.elapsedAt(now)
-                    session.paused = true
-                    session.revision += 1
+                "pause" -> {
+                    val session = synchronized(IslandSessionStore.lock) {
+                        val s = IslandSessionStore.sessions[key] ?: return
+                        if (s.paused || s.cancelled) return
+                        s.pausedRemainingMs = s.remainingAt(now)
+                        s.pausedElapsedMs = s.elapsedAt(now)
+                        s.paused = true
+                        s.revision += 1
+                        s
+                    }
                     instance?.cancelFallbackTicker(key)
                     IslandNotifier.publish(context, session, OP_UPDATE)
                     if (IslandSessionStore.serviceRunning) {
                         runCatching { IslandTickerService.refresh(context) }
                     }
                 }
-                "resume" -> if (session != null && session.paused) {
-                    session.expectedEndAt = now + session.pausedRemainingMs
-                    session.startedAtWallMs = now - session.pausedElapsedMs
-                    session.paused = false
-                    session.revision += 1
+                "resume" -> {
+                    val session = synchronized(IslandSessionStore.lock) {
+                        val s = IslandSessionStore.sessions[key] ?: return
+                        if (!s.paused || s.cancelled) return
+                        s.expectedEndAt = now + s.pausedRemainingMs
+                        s.startedAtWallMs = now - s.pausedElapsedMs
+                        s.paused = false
+                        s.revision += 1
+                        s
+                    }
                     val started = runCatching {
                         IslandTickerService.start(context, key, OP_UPDATE)
                         true
                     }.getOrDefault(false)
-                    if (!started) {
-                        IslandNotifier.publish(context, session, OP_UPDATE)
-                        instance?.scheduleFallbackTicker(key)
-                    }
+                    IslandNotifier.publish(context, session, OP_UPDATE)
+                    if (!started) instance?.scheduleFallbackTicker(key)
                 }
                 "stop" -> {
+                    val (previous, id) = synchronized(IslandSessionStore.lock) {
+                        val prev = IslandSessionStore.sessions.remove(key)
+                        prev?.cancelled = true
+                        val nid = IslandSessionStore.idFor(key, kind)
+                        IslandSessionStore.releaseId(key)
+                        prev to nid
+                    }
                     instance?.cancelFallbackTicker(key)
-                    val previous = IslandSessionStore.sessions.remove(key)
-                    val id = IslandSessionStore.idFor(key, kind)
                     val revision = (previous?.revision ?: 0) + 1
                     if (IslandSessionStore.serviceRunning) {
                         runCatching { IslandTickerService.refresh(context) }
                     }
-                    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    if (manager != null) {
-                        runCatching { manager.notify(id, IslandNotifier.buildEndNotification(context, key, kind, revision, id)) }
-                        runCatching { manager.cancel(id) }
-                    }
-                    IslandSessionStore.releaseId(key)
+                    IslandNotifier.endAndCancel(context, key, kind, revision, id)
+                    IslandNotifier.sweepOrphanedNotifications(context)
                 }
             }
         }
@@ -570,26 +620,36 @@ class IslandActivityPlugin : Plugin() {
             return
         }
         val kind = call.getString("kind") ?: "deepWork"
-        val key = call.getString("key")?.takeIf { it.isNotBlank() } ?: kind
-        val notificationId = IslandSessionStore.idFor(key, kind)
-        cancelFallbackTicker(key)
-        val previous = IslandSessionStore.sessions.remove(key)
-        val revision = (previous?.revision ?: 0) + 1
+        val suppliedKey = call.getString("key")?.takeIf { it.isNotBlank() }
+
+        // If no specific session key was passed (or bare kind like "deepWork"),
+        // sweep every active session belonging to that kind.
+        val targets = synchronized(IslandSessionStore.lock) {
+            val keys = if (suppliedKey != null && suppliedKey != kind) {
+                listOf(suppliedKey)
+            } else {
+                val matched = IslandSessionStore.sessions.values
+                    .filter { it.kind == kind || it.key == kind }
+                    .map { it.key }
+                if (matched.isEmpty()) listOf(kind) else matched
+            }
+            keys.map { key ->
+                val prev = IslandSessionStore.sessions.remove(key)
+                prev?.cancelled = true
+                val id = IslandSessionStore.idFor(key, kind)
+                IslandSessionStore.releaseId(key)
+                Triple(key, id, (prev?.revision ?: 0) + 1)
+            }
+        }
+
+        targets.forEach { (key, _, _) -> cancelFallbackTicker(key) }
         if (IslandSessionStore.serviceRunning) {
             runCatching { IslandTickerService.refresh(context) }
         }
-        // Graceful OriginOS unmount: one final write with operation=2, then cancel.
-        try {
-            manager.notify(notificationId, IslandNotifier.buildEndNotification(context, key, kind, revision, notificationId))
-        } catch (e: Exception) {
-            Log.w(TAG, "End hint failed", e)
+        targets.forEach { (key, notificationId, revision) ->
+            IslandNotifier.endAndCancel(context, key, kind, revision, notificationId)
         }
-        try {
-            manager.cancel(notificationId)
-        } catch (e: Exception) {
-            Log.w(TAG, "Cancel failed", e)
-        }
-        IslandSessionStore.releaseId(key)
+        IslandNotifier.sweepOrphanedNotifications(context)
         call.resolve(JSObject().apply { put("ended", true) })
     }
 
@@ -637,36 +697,38 @@ class IslandActivityPlugin : Plugin() {
         val expectedEndAt = longValue(call, "expectedEndAt", -1L)
         val elapsedMs = max(0L, longValue(call, "elapsedMs", 0L))
         val now = System.currentTimeMillis()
-        val previous = IslandSessionStore.sessions[key]
+        val session = synchronized(IslandSessionStore.lock) {
+            val previous = IslandSessionStore.sessions[key]
+            val rawStart = now - elapsedMs
+            val rawEnd = if (expectedEndAt > 0) expectedEndAt else now + max(0L, suppliedRemaining)
+            val stableStart = if (previous != null && !paused && !previous.paused && abs(previous.startedAtWallMs - rawStart) < 1_500L) {
+                previous.startedAtWallMs
+            } else {
+                rawStart
+            }
+            val stableEnd = if (previous != null && !paused && !previous.paused && targetMs > 0 && abs(previous.expectedEndAt - rawEnd) < 1_500L) {
+                previous.expectedEndAt
+            } else {
+                rawEnd
+            }
 
-        val rawStart = now - elapsedMs
-        val rawEnd = if (expectedEndAt > 0) expectedEndAt else now + max(0L, suppliedRemaining)
-        val stableStart = if (previous != null && !paused && !previous.paused && abs(previous.startedAtWallMs - rawStart) < 1_500L) {
-            previous.startedAtWallMs
-        } else {
-            rawStart
+            LiveSession(
+                key = key,
+                kind = kind,
+                sessionId = sessionId,
+                title = subject,
+                screen = screen,
+                targetMs = targetMs,
+                expectedEndAt = stableEnd,
+                pausedRemainingMs = if (paused && suppliedRemaining >= 0) suppliedRemaining else (previous?.pausedRemainingMs ?: 0L),
+                startedAtWallMs = stableStart,
+                pausedElapsedMs = if (paused) elapsedMs else (previous?.pausedElapsedMs ?: elapsedMs),
+                paused = paused,
+                revision = if (operation == OP_CREATE) 0 else (previous?.revision ?: -1) + 1
+            ).also {
+                IslandSessionStore.sessions[key] = it
+            }
         }
-        val stableEnd = if (previous != null && !paused && !previous.paused && targetMs > 0 && abs(previous.expectedEndAt - rawEnd) < 1_500L) {
-            previous.expectedEndAt
-        } else {
-            rawEnd
-        }
-
-        val session = LiveSession(
-            key = key,
-            kind = kind,
-            sessionId = sessionId,
-            title = subject,
-            screen = screen,
-            targetMs = targetMs,
-            expectedEndAt = stableEnd,
-            pausedRemainingMs = if (paused && suppliedRemaining >= 0) suppliedRemaining else (previous?.pausedRemainingMs ?: 0L),
-            startedAtWallMs = stableStart,
-            pausedElapsedMs = if (paused) elapsedMs else (previous?.pausedElapsedMs ?: elapsedMs),
-            paused = paused,
-            revision = if (operation == OP_CREATE) 0 else (previous?.revision ?: -1) + 1
-        )
-        IslandSessionStore.sessions[key] = session
         if (operation == OP_CREATE) registerScene()
 
         var posted = false
@@ -704,18 +766,24 @@ class IslandActivityPlugin : Plugin() {
         cancelFallbackTicker(key)
         val ticker = object : Runnable {
             override fun run() {
-                val session = IslandSessionStore.sessions[key]
-                if (session == null || session.paused) return
                 val now = System.currentTimeMillis()
-                session.revision += 1
-                IslandNotifier.publish(context, session, OP_UPDATE)
-                if (session.targetMs > 0 && session.remainingAt(now) <= 0L) return
-                handler.postDelayed(this, session.nextTickDelayMs(now))
+                val delay = synchronized(IslandSessionStore.lock) {
+                    val session = IslandSessionStore.sessions[key]
+                    if (session == null || session.paused || session.cancelled) return
+                    session.revision += 1
+                    IslandNotifier.publish(context, session, OP_UPDATE)
+                    if (session.targetMs > 0 && session.remainingAt(now) <= 0L) return
+                    session.nextTickDelayMs(now)
+                }
+                handler.postDelayed(this, delay)
             }
         }
         fallbackTickers[key] = ticker
-        val session = IslandSessionStore.sessions[key] ?: return
-        handler.postDelayed(ticker, session.nextTickDelayMs(System.currentTimeMillis()))
+        val delay = synchronized(IslandSessionStore.lock) {
+            val session = IslandSessionStore.sessions[key] ?: return
+            session.nextTickDelayMs(System.currentTimeMillis())
+        }
+        handler.postDelayed(ticker, delay)
     }
 
     private fun cancelFallbackTicker(key: String) {

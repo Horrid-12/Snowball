@@ -7,9 +7,17 @@ const MIN_UPDATE_MS = 30000;
 
 const active = new Map();
 const inFlight = new Set();
+const generations = new Map();
 const previewKinds = new Set();
+const sweptEmptyKinds = new Set();
 let permissionDenied = false;
 let actionListener = null;
+
+function bumpGeneration(key) {
+    const next = (generations.get(key) || 0) + 1;
+    generations.set(key, next);
+    return next;
+}
 
 // The dev-only Android Preview hosts this app in an iframe; mirror session
 // state to it so the Origin Island overlay can be inspected without a device.
@@ -70,6 +78,8 @@ export const islandActivityService = {
         const stateChanged = !previous || previous.state !== session.state;
         if (!isNew && !stateChanged && Date.now() - previous.lastPushAt < MIN_UPDATE_MS) return;
 
+        sweptEmptyKinds.delete(session.kind);
+        const gen = bumpGeneration(session.key);
         inFlight.add(session.key);
         try {
             const payload = {
@@ -89,6 +99,11 @@ export const islandActivityService = {
             const result = isNew
                 ? await IslandActivity.startIslandActivity(payload)
                 : await IslandActivity.updateIslandActivity(payload);
+            // If end() ran while this native call was in flight, immediately unmount it.
+            if (generations.get(session.key) !== gen) {
+                await IslandActivity.endIslandActivity({ key: session.key, kind: session.kind }).catch(() => {});
+                return;
+            }
             if (result?.granted === false) {
                 permissionDenied = true;
                 return;
@@ -113,14 +128,22 @@ export const islandActivityService = {
             .filter((s) => s.title && s.state !== 'completed');
         broadcastPreview({ action: 'syncGroup', kind, sessions: normalized });
 
+        if (normalized.length === 0) {
+            await this.end(kind, kind, { skipPreview: true });
+            return;
+        }
+
         const keepKeys = new Set(normalized.map((s) => s.key));
-        const staleKeys = [...active.entries()]
-            .filter(([, entry]) => entry.kind === kind)
-            .map(([key]) => key)
-            .filter((key) => !keepKeys.has(key));
+        const staleKeys = new Set([
+            ...[...active.entries()].filter(([, entry]) => entry.kind === kind).map(([key]) => key),
+            ...[...inFlight].filter((key) => key.startsWith(`${kind}:`) || key === kind)
+        ]);
+        keepKeys.forEach((key) => {
+            staleKeys.delete(key);
+        });
 
         await Promise.all([
-            ...staleKeys.map((key) => this.end(key, kind, { skipPreview: true })),
+            ...[...staleKeys].map((key) => this.end(key, kind, { skipPreview: true })),
             ...normalized.map((session) => this.sync(session, { skipPreview: true }))
         ]);
     },
@@ -131,15 +154,37 @@ export const islandActivityService = {
             broadcastPreview({ action: 'end', kind, key: keyOrKind });
         }
 
-        // If called with bare kind (e.g. end('deepWork')), clear every active entry of that kind.
-        const matchingKeys = active.has(keyOrKind)
-            ? [keyOrKind]
-            : [...active.entries()].filter(([, entry]) => entry.kind === keyOrKind).map(([key]) => key);
+        // Gather both settled and in-flight keys so stopping mid-flight still cancels native state.
+        const matchingKeys = new Set();
+        if (active.has(keyOrKind) || inFlight.has(keyOrKind)) {
+            matchingKeys.add(keyOrKind);
+        } else {
+            for (const [key, entry] of active.entries()) {
+                if (entry.kind === keyOrKind) matchingKeys.add(key);
+            }
+            for (const key of inFlight) {
+                if (key === keyOrKind || key.startsWith(`${keyOrKind}:`)) matchingKeys.add(key);
+            }
+        }
 
-        if (matchingKeys.length === 0) return;
+        if (matchingKeys.size === 0) {
+            // Even when JS has no tracked sessions (e.g. cold restart), sweep once on native
+            // in case an ongoing notification/service survived in the background.
+            if (Capacitor.getPlatform() === 'android' && !sweptEmptyKinds.has(kind)) {
+                sweptEmptyKinds.add(kind);
+                try {
+                    await IslandActivity.endIslandActivity({ kind });
+                } catch {
+                    // Nothing to dismiss if the plugin is unavailable.
+                }
+            }
+            return;
+        }
 
+        sweptEmptyKinds.delete(kind);
         await Promise.all(
-            matchingKeys.map(async (key) => {
+            [...matchingKeys].map(async (key) => {
+                bumpGeneration(key);
                 const entryKind = active.get(key)?.kind || kind;
                 active.delete(key);
                 try {

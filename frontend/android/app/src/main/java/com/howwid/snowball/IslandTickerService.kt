@@ -1,5 +1,6 @@
 package com.howwid.snowball
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -49,31 +50,38 @@ class IslandTickerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val preferredKey = intent?.getStringExtra(EXTRA_KEY)
-        val preferred = preferredKey?.let { IslandSessionStore.sessions[it] }?.takeUnless { it.paused }
-        val anchor = preferred ?: IslandSessionStore.anyRunning()
+        val operation = intent?.getIntExtra(EXTRA_OPERATION, IslandActivityPlugin.OP_UPDATE)
+            ?: IslandActivityPlugin.OP_UPDATE
 
-        if (anchor == null) {
-            stopTicking()
-            IslandSessionStore.serviceRunning = false
-            val removeFlag = if (IslandSessionStore.sessions.isEmpty()) {
-                ServiceCompat.STOP_FOREGROUND_REMOVE
+        val snapshot: Triple<Int, Notification, Boolean>? = synchronized(IslandSessionStore.lock) {
+            val preferred = preferredKey?.let { IslandSessionStore.sessions[it] }?.takeUnless { it.paused || it.cancelled }
+            val anchor = preferred ?: IslandSessionStore.sessions.values.firstOrNull { !it.paused && !it.cancelled }
+            if (anchor == null) {
+                IslandSessionStore.serviceRunning = false
+                null
             } else {
-                ServiceCompat.STOP_FOREGROUND_DETACH
+                IslandSessionStore.serviceRunning = true
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (manager != null) IslandNotifier.createChannel(manager)
+                val fgId = IslandSessionStore.idFor(anchor.key, anchor.kind)
+                anchor.revision += 1
+                val notification = IslandNotifier.buildForSession(this, anchor, operation, fgId)
+                Triple(fgId, notification, true)
+            }
+        }
+
+        if (snapshot == null) {
+            stopTicking()
+            val removeFlag = synchronized(IslandSessionStore.lock) {
+                if (IslandSessionStore.sessions.isEmpty()) ServiceCompat.STOP_FOREGROUND_REMOVE
+                else ServiceCompat.STOP_FOREGROUND_DETACH
             }
             ServiceCompat.stopForeground(this, removeFlag)
             stopSelf()
             return START_NOT_STICKY
         }
 
-        IslandSessionStore.serviceRunning = true
-        val operation = intent?.getIntExtra(EXTRA_OPERATION, IslandActivityPlugin.OP_UPDATE)
-            ?: IslandActivityPlugin.OP_UPDATE
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        if (manager != null) {
-            IslandNotifier.createChannel(manager)
-        }
-        val fgId = IslandSessionStore.idFor(anchor.key, anchor.kind)
-        val notification = IslandNotifier.buildForSession(this, anchor, operation, fgId)
+        val (fgId, notification, _) = snapshot
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(fgId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -88,11 +96,37 @@ class IslandTickerService : Service() {
         val runnable = object : Runnable {
             override fun run() {
                 val now = System.currentTimeMillis()
-                val running = IslandSessionStore.sessions.values.filter { !it.paused }
-                if (running.isEmpty()) {
+                var minDelay = 1000L
+                var anyPendingTick = false
+                var hasRunning = false
+                var emptySessions = false
+
+                synchronized(IslandSessionStore.lock) {
+                    val running = IslandSessionStore.sessions.values.filter { !it.paused && !it.cancelled }
+                    hasRunning = running.isNotEmpty()
+                    emptySessions = IslandSessionStore.sessions.isEmpty()
+                    if (!hasRunning) {
+                        IslandSessionStore.serviceRunning = false
+                    } else {
+                        for (session in running) {
+                            val finished = session.targetMs > 0 && session.remainingAt(now) <= 0L
+                            val nextSec = session.displaySeconds(now)
+                            if (nextSec != session.lastPublishedSecond) {
+                                session.revision += 1
+                                IslandNotifier.publish(this@IslandTickerService, session, IslandActivityPlugin.OP_UPDATE)
+                            }
+                            if (!finished) {
+                                anyPendingTick = true
+                                val delay = session.nextTickDelayMs(now)
+                                if (delay < minDelay) minDelay = delay
+                            }
+                        }
+                    }
+                }
+
+                if (!hasRunning) {
                     stopTicking()
-                    IslandSessionStore.serviceRunning = false
-                    val removeFlag = if (IslandSessionStore.sessions.isEmpty()) {
+                    val removeFlag = if (emptySessions) {
                         ServiceCompat.STOP_FOREGROUND_REMOVE
                     } else {
                         ServiceCompat.STOP_FOREGROUND_DETACH
@@ -101,21 +135,7 @@ class IslandTickerService : Service() {
                     stopSelf()
                     return
                 }
-                var minDelay = 1000L
-                var anyPendingTick = false
-                for (session in running) {
-                    val finished = session.targetMs > 0 && session.remainingAt(now) <= 0L
-                    val nextSec = session.displaySeconds(now)
-                    if (nextSec != session.lastPublishedSecond) {
-                        session.revision += 1
-                        IslandNotifier.publish(this@IslandTickerService, session, IslandActivityPlugin.OP_UPDATE)
-                    }
-                    if (!finished) {
-                        anyPendingTick = true
-                        val delay = session.nextTickDelayMs(now)
-                        if (delay < minDelay) minDelay = delay
-                    }
-                }
+
                 if (anyPendingTick) {
                     handler.postDelayed(this, minDelay.coerceIn(80L, 1000L))
                 } else {
@@ -124,12 +144,14 @@ class IslandTickerService : Service() {
             }
         }
         tickRunnable = runnable
-        val now = System.currentTimeMillis()
-        val activeTimedOrOpen = IslandSessionStore.sessions.values.filter {
-            !it.paused && (it.targetMs <= 0 || it.remainingAt(now) > 0L)
+        val delay = synchronized(IslandSessionStore.lock) {
+            val now = System.currentTimeMillis()
+            val activeTimedOrOpen = IslandSessionStore.sessions.values.filter {
+                !it.paused && !it.cancelled && (it.targetMs <= 0 || it.remainingAt(now) > 0L)
+            }
+            if (activeTimedOrOpen.isEmpty()) return
+            activeTimedOrOpen.minOf { it.nextTickDelayMs(now) }.coerceIn(80L, 1000L)
         }
-        if (activeTimedOrOpen.isEmpty()) return
-        val delay = activeTimedOrOpen.minOf { it.nextTickDelayMs(now) }.coerceIn(80L, 1000L)
         handler.postDelayed(runnable, delay)
     }
 
