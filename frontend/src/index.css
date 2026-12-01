@@ -1073,6 +1073,11 @@ body.style-riff {
 
 .settings-accordion-header {
     display: none;
+    flex-shrink: 0;
+}
+
+.settings-section {
+    flex-shrink: 0;
 }
 
 /* Phone / native Android settings: replace the cramped sidebar with five
@@ -1123,7 +1128,7 @@ body.style-riff {
     }
 
     .settings-section.is-expanded {
-        margin-bottom: 0 !important;
+        margin-bottom: 1rem !important;
     }
 }
 
