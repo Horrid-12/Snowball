@@ -5,6 +5,7 @@ import {Calendar as CalendarIcon,CalendarRange, Check,
     RefreshCw, Repeat, Trash2, Undo2, X 
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { db } from '../db/db';
 import { apiFetch } from '../utils/apiClient.js';
 import { isEventOnDate } from '../utils/eventRecurrence.js';
 import { parseRecurrencePhrase } from '../utils/recurrencePhrase.js';
@@ -800,13 +801,34 @@ const Calendar = ({ resetOffsetHours = 0 }) => {
     }, []);
 
     useEffect(() => {
-        fetchEvents();
-        checkGoogleStatus();
+        let active = true;
+        const init = async () => {
+            let hasCached = false;
+            try {
+                const [cachedEvents, meta] = await Promise.all([
+                    db.calendarEvents.toArray(),
+                    db.profile.get('calendarEventsMeta')
+                ]);
+                if (active && (cachedEvents.length > 0 || meta?.syncedAt)) {
+                    setEvents(cachedEvents);
+                    setLoading(false);
+                    hasCached = true;
+                }
+            } catch {}
+            if (active) {
+                fetchEvents({ silent: hasCached });
+                checkGoogleStatus();
+            }
+        };
+        init();
+        return () => { active = false; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentDate.getMonth(), currentDate.getFullYear()]);
 
-    const fetchEvents = useCallback(async () => {
-        setLoading(true);
+    const fetchEvents = useCallback(async ({ silent = false } = {}) => {
+        if (!silent) {
+            setLoading(true);
+        }
         setFetchError(false);
         try {
             const res = await apiFetch('/api/calendar/events');
@@ -814,16 +836,21 @@ const Calendar = ({ resetOffsetHours = 0 }) => {
                 const data = await res.json();
                 if (Array.isArray(data)) {
                     setEvents(data);
+                    await db.calendarEvents.clear();
+                    if (data.length > 0) await db.calendarEvents.bulkPut(data);
+                    await db.profile.put({ id: 'calendarEventsMeta', syncedAt: Date.now() });
                     window.dispatchEvent(new CustomEvent('snowball-calendar-updated', { detail: { source: 'calendar' } }));
-                } else {
+                } else if (!silent) {
                     setFetchError(true);
                 }
-            } else {
+            } else if (!silent) {
                 setFetchError(true);
             }
         } catch (error) {
             console.error("Failed to fetch events:", error);
-            setFetchError(true);
+            if (!silent) {
+                setFetchError(true);
+            }
         }
         setLoading(false);
     }, []);

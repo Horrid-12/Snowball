@@ -39,6 +39,11 @@ import { syncService } from './services/SyncService.js';
 import { apiFetch, clearSession, hasPersistedSession, initAuthFromStorage, setUserData } from './utils/apiClient.js';
 import { getStoredCardPreferences, isCardEffectivelyVisible, saveCardPreferences } from './utils/dashboardCards.js';
 import { applyMonetTheme, generateMonetPalette } from './utils/MonetEngine.js';
+import {
+    applyUserProfileLocally,
+    clearUserLocalStorageCaches,
+    preloadAllUserData
+} from './utils/preloadUserData.js';
 import { calculateProductivityScore, filterTasksForDate, formatLocalDate } from './utils/productivityScore.js';
 import {
     checkSpotifyStatus,
@@ -46,7 +51,7 @@ import {
     notifySpotifyStatusChanged,
     setCachedSpotifyStatus
 } from './utils/spotifyStatus.js';
-import { invalidateMonetTagPaletteCache, saveTagColors } from './utils/tagColors.js';
+import { invalidateMonetTagPaletteCache } from './utils/tagColors.js';
 import {
     applyThemeTokens,
     DEFAULT_CUSTOM_COLORS,
@@ -64,20 +69,50 @@ import {
     withThemeReset
 } from './utils/themeTokens.js';
 
-// Lazy-loaded components (split by tab/modal to reduce initial bundle)
-const TaskBoard = React.lazy(() => import('./components/TaskBoard.jsx'));
-const MediaHub = React.lazy(() => import('./components/MediaHub.jsx'));
-const HabitTracker = React.lazy(() => import('./components/HabitTracker.jsx'));
-const ActivityHeatmap = React.lazy(() => import('./components/ActivityHeatmap.jsx'));
-const DeepWorkTimer = React.lazy(() => import('./components/DeepWorkTimer.jsx'));
-const Notes = React.lazy(() => import('./components/Notes.jsx'));
-const SettingsModal = React.lazy(() => import('./components/SettingsModal.jsx'));
-const HistoryVault = React.lazy(() => import('./components/HistoryVault.jsx'));
-const CalculatorWidget = React.lazy(() => import('./components/CalculatorWidget.jsx'));
-const TaskComposerPanel = React.lazy(() => import('./components/TaskComposerPanel.jsx'));
-const FriendsPanel = React.lazy(() => import('./components/FriendsPanel.jsx'));
-const Calendar = React.lazy(() => import('./components/Calendar.jsx'));
-const CalendarSummaryCard = React.lazy(() => import('./components/CalendarSummaryCard.jsx'));
+// Lazy-loaded components (split by tab/modal to reduce initial bundle, preloaded during sign-in loading animation)
+const loadTaskBoard = () => import('./components/TaskBoard.jsx');
+const loadMediaHub = () => import('./components/MediaHub.jsx');
+const loadHabitTracker = () => import('./components/HabitTracker.jsx');
+const loadActivityHeatmap = () => import('./components/ActivityHeatmap.jsx');
+const loadDeepWorkTimer = () => import('./components/DeepWorkTimer.jsx');
+const loadNotes = () => import('./components/Notes.jsx');
+const loadSettingsModal = () => import('./components/SettingsModal.jsx');
+const loadHistoryVault = () => import('./components/HistoryVault.jsx');
+const loadCalculatorWidget = () => import('./components/CalculatorWidget.jsx');
+const loadTaskComposerPanel = () => import('./components/TaskComposerPanel.jsx');
+const loadFriendsPanel = () => import('./components/FriendsPanel.jsx');
+const loadCalendar = () => import('./components/Calendar.jsx');
+const loadCalendarSummaryCard = () => import('./components/CalendarSummaryCard.jsx');
+
+const LAZY_CHUNK_LOADERS = [
+    loadTaskBoard,
+    loadMediaHub,
+    loadHabitTracker,
+    loadActivityHeatmap,
+    loadDeepWorkTimer,
+    loadNotes,
+    loadSettingsModal,
+    loadHistoryVault,
+    loadCalculatorWidget,
+    loadTaskComposerPanel,
+    loadFriendsPanel,
+    loadCalendar,
+    loadCalendarSummaryCard
+];
+
+const TaskBoard = React.lazy(loadTaskBoard);
+const MediaHub = React.lazy(loadMediaHub);
+const HabitTracker = React.lazy(loadHabitTracker);
+const ActivityHeatmap = React.lazy(loadActivityHeatmap);
+const DeepWorkTimer = React.lazy(loadDeepWorkTimer);
+const Notes = React.lazy(loadNotes);
+const SettingsModal = React.lazy(loadSettingsModal);
+const HistoryVault = React.lazy(loadHistoryVault);
+const CalculatorWidget = React.lazy(loadCalculatorWidget);
+const TaskComposerPanel = React.lazy(loadTaskComposerPanel);
+const FriendsPanel = React.lazy(loadFriendsPanel);
+const Calendar = React.lazy(loadCalendar);
+const CalendarSummaryCard = React.lazy(loadCalendarSummaryCard);
 
 const DynamicColorPlugin = registerPlugin('DynamicColor');
 
@@ -136,7 +171,7 @@ const loadingMessages = [
 
 function App() {
     const isOnline = useOnline();
-    const { globalHabits, habitsLoading } = useAppContext();
+    const { globalHabits, habitsLoading, fetchHabits, fetchStats } = useAppContext();
     const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
     const lastAndroidRouteRef = useRef('dashboard');
     const [user, setUser] = useState(null);
@@ -264,6 +299,12 @@ function App() {
     const [tasks, setTasks] = useState([]);
     const [tasksLoading, setTasksLoading] = useState(true);
     const [checkingAuth, setCheckingAuth] = useState(!!token);
+    const [preloadingData, setPreloadingData] = useState(false);
+    const preloadingRef = useRef(false);
+    const skipInitialAuthCheckRef = useRef(false);
+    const [loadingMessageIndex, setLoadingMessageIndex] = useState(() =>
+        Math.floor(Math.random() * loadingMessages.length)
+    );
     const [profileSyncStatus, setProfileSyncStatus] = useState('unknown');
     const [profileSyncMessage, setProfileSyncMessage] = useState('');
     const [isRefreshing, setIsRefreshing] = useState(false);
@@ -757,18 +798,67 @@ function App() {
         }
     }, []);
 
+    const runPreload = useCallback(
+        async (authUser) => {
+            preloadingRef.current = true;
+            setPreloadingData(true);
+            setTasksLoading(true);
+            try {
+                await preloadAllUserData({
+                    authUser,
+                    fetchHabits,
+                    fetchStats,
+                    onTasksLoaded: setTasks,
+                    onSpotifyStatusLoaded: setSpotifyConnected,
+                    checkAndResetTasks,
+                    chunkLoaders: LAZY_CHUNK_LOADERS
+                });
+            } finally {
+                preloadingRef.current = false;
+                setTasksLoading(false);
+                setPreloadingData(false);
+                setCheckingAuth(false);
+            }
+        },
+        [fetchHabits, fetchStats, checkAndResetTasks]
+    );
+
+    const isShowingLoadingScreen = (!user && checkingAuth) || preloadingData;
+
+    useEffect(() => {
+        if (!isShowingLoadingScreen) return undefined;
+        const interval = window.setInterval(() => {
+            setLoadingMessageIndex((prev) => (prev + 1) % loadingMessages.length);
+        }, 2500);
+        return () => window.clearInterval(interval);
+    }, [isShowingLoadingScreen]);
+
     // Check auth session on mount — initAuthFromStorage runs first to restore token from IndexedDB
     // before making the API call, preventing a race where the Bearer header is missing.
     useEffect(() => {
         if (token) {
+            if (skipInitialAuthCheckRef.current) {
+                skipInitialAuthCheckRef.current = false;
+                return;
+            }
+
+            let cancelled = false;
+            const authSafetyTimeout = setTimeout(() => {
+                if (!preloadingRef.current) {
+                    setCheckingAuth(false);
+                }
+            }, 8000);
+
             // Await IndexedDB token restoration before hitting /api/auth/me
             const doAuth = async () => {
                 await initAuthFromStorage();
 
+                let hadCachedProfile = false;
                 // Proactively restore cached user profile so UI renders instantly
                 try {
                     const cachedProfile = await db.profile.get('me');
                     if (cachedProfile && !userRef.current) {
+                        hadCachedProfile = true;
                         setUser(cachedProfile);
                         setUserData(cachedProfile);
                         setCheckingAuth(false);
@@ -779,6 +869,8 @@ function App() {
 
                 apiFetch('/api/auth/me')
                     .then(async (res) => {
+                        clearTimeout(authSafetyTimeout);
+                        if (cancelled) return;
                         if (res.status === 401 || res.status === 403) {
                             logout();
                             return;
@@ -793,25 +885,25 @@ function App() {
                             );
                         }
                         const data = await res.json();
+                        if (cancelled) return;
                         if (data?.id) {
+                            const shouldPreloadDuringLoader = !hadCachedProfile && !userRef.current;
+                            if (shouldPreloadDuringLoader) {
+                                preloadingRef.current = true;
+                                setPreloadingData(true);
+                                setUser(data);
+                                setUserData(data);
+                                setProfileSyncStatus('ok');
+                                setProfileSyncMessage('');
+                                await runPreload(data);
+                                return;
+                            }
+
                             setUser(data);
                             setUserData(data);
                             setProfileSyncStatus('ok');
                             setProfileSyncMessage('');
-                            await db.profile.put({ id: 'me', ...data });
-
-                            if (data.tag_colors && typeof data.tag_colors === 'object') {
-                                saveTagColors(data.tag_colors);
-                                window.dispatchEvent(new Event('snowball-tag-colors-changed'));
-                            }
-
-                            // Store offset for AppContext reset logic without clobbering cached stats data
-                            const existingLifetimeStats = await db.stats.get('lifetime');
-                            await db.stats.put({
-                                id: 'lifetime',
-                                user_offset: data.reset_offset_hours || 0,
-                                data: existingLifetimeStats?.data || {}
-                            });
+                            await applyUserProfileLocally(data);
 
                             // Initial check for task reset
                             checkAndResetTasks(data.reset_offset_hours || 0);
@@ -821,10 +913,12 @@ function App() {
                         }
                     })
                     .catch(async (err) => {
+                        clearTimeout(authSafetyTimeout);
+                        if (cancelled) return;
                         console.warn('Session check encountered an error:', err);
                         const errMsg = err.message || '';
                         const isNotFound = errMsg.includes('User not found') || errMsg.includes('404');
-                        if (!user) {
+                        if (!userRef.current) {
                             const cached = await db.profile.get('me');
                             if (cached) setUser(cached);
                             else {
@@ -838,16 +932,15 @@ function App() {
                         }
                     })
                     .finally(() => {
-                        setCheckingAuth(false);
+                        if (!preloadingRef.current) {
+                            setCheckingAuth(false);
+                        }
                     });
             };
             doAuth();
 
-            const authSafetyTimeout = setTimeout(() => {
-                setCheckingAuth(false);
-            }, 8000);
-
             return () => {
+                cancelled = true;
                 clearTimeout(authSafetyTimeout);
             };
         }
@@ -960,6 +1053,7 @@ function App() {
     // Fetch tasks on mount / auth change
     useEffect(() => {
         if (!token || !user) return;
+        if (preloadingRef.current) return;
         fetchTasksInternal().finally(() => {
             setCheckingAuth(false);
         });
@@ -1248,23 +1342,36 @@ function App() {
         } catch (_err) {}
 
         clearSession();
+        clearUserLocalStorageCaches();
         await clearLocalCache();
+        window.dispatchEvent(new Event('snowball-logout'));
+        preloadingRef.current = false;
+        setPreloadingData(false);
+        setCheckingAuth(false);
+        setSpotifyConnected(false);
         setToken(false);
         setUser(null);
         setTasks([]);
         setTasksLoading(false);
     }, [clearLocalCache]);
 
-    const handleLogin = useCallback(async (newUser) => {
-        setUser(newUser);
-        setUserData(newUser);
-        setProfileSyncStatus('ok');
-        isNewLoginRef.current = true;
-        setToken(true);
-        await db.profile.put({ id: 'me', ...newUser });
-        syncService.triggerSync();
-        window.dispatchEvent(new CustomEvent('snowball-refresh-required'));
-    }, []);
+    const handleLogin = useCallback(
+        async (newUser) => {
+            preloadingRef.current = true;
+            isNewLoginRef.current = true;
+            skipInitialAuthCheckRef.current = true;
+            setPreloadingData(true);
+            setTasksLoading(true);
+            setProfileSyncStatus('ok');
+            setProfileSyncMessage('');
+            setUser(newUser);
+            setUserData(newUser);
+            setToken(true);
+            syncService.triggerSync();
+            await runPreload(newUser);
+        },
+        [runPreload]
+    );
 
     const handleUpdateUser = useCallback((updatedUser) => {
         setUser((prev) => {
@@ -2449,9 +2556,10 @@ function App() {
             <main
                 className="main-content"
                 style={{
-                    display: user ? 'grid' : 'block',
+                    display: user && !preloadingData ? 'grid' : 'block',
                     gridTemplateColumns:
                         user &&
+                        !preloadingData &&
                         ((showSidebar &&
                             (isCardEffectivelyVisible('notes', dashboardCards, spotifyConnected) ||
                                 isCardEffectivelyVisible('habits', dashboardCards, spotifyConnected))) ||
@@ -2464,13 +2572,13 @@ function App() {
                     minHeight: '600px'
                 }}
             >
-                {showCalculator && user && (
+                {showCalculator && user && !preloadingData && (
                     <Suspense fallback={<LoadingFallback variant="calculator-modal" height="280px" />}>
                         <CalculatorWidget onClose={() => setShowCalculator(false)} />
                     </Suspense>
                 )}
 
-                {showTaskComposer && user && (
+                {showTaskComposer && user && !preloadingData && (
                     <Suspense fallback={<LoadingFallback variant="composer-modal" height="260px" />}>
                         <TaskComposerPanel
                             onClose={() => {
@@ -2488,13 +2596,13 @@ function App() {
                         />
                     </Suspense>
                 )}
-                {showHistory && user && (
+                {showHistory && user && !preloadingData && (
                     <Suspense fallback={<LoadingFallback variant="history-modal" height="320px" />}>
                         <HistoryVault tasks={tasks} onClose={() => setShowHistory(false)} />
                     </Suspense>
                 )}
 
-                {showSettings && user && (
+                {showSettings && user && !preloadingData && (
                     <Suspense fallback={<LoadingFallback variant="settings-modal" height="320px" />}>
                         <SettingsModal
                             user={user}
@@ -2532,34 +2640,32 @@ function App() {
                     </Suspense>
                 )}
 
-                {!user ? (
-                    checkingAuth ? (
-                        <div
-                            style={{
-                                position: 'fixed',
-                                inset: 0,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '1.5rem',
-                                background: 'var(--bg-primary)',
-                                zIndex: 9999
-                            }}
+                {isShowingLoadingScreen ? (
+                    <div
+                        style={{
+                            position: 'fixed',
+                            inset: 0,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '1.5rem',
+                            background: 'var(--bg-primary)',
+                            zIndex: 9999
+                        }}
+                    >
+                        <motion.div
+                            animate={{ rotate: 360 }}
+                            transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
                         >
-                            <motion.div
-                                animate={{ rotate: 360 }}
-                                transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
-                            >
-                                <RefreshCcw size={40} color="var(--accent-color)" />
-                            </motion.div>
-                            <p style={{ color: 'var(--text-secondary)', fontWeight: '500' }}>
-                                {loadingMessages[Math.floor(Math.random() * loadingMessages.length)]}
-                            </p>
-                        </div>
-                    ) : (
-                        <AuthModal onLogin={handleLogin} />
-                    )
+                            <RefreshCcw size={40} color="var(--accent-color)" />
+                        </motion.div>
+                        <p style={{ color: 'var(--text-secondary)', fontWeight: '500' }}>
+                            {loadingMessages[loadingMessageIndex]}
+                        </p>
+                    </div>
+                ) : !user ? (
+                    <AuthModal onLogin={handleLogin} />
                 ) : (
                     <>
                         {/* Tab-based Mobile View vs Full Desktop View */}
@@ -2911,7 +3017,9 @@ function App() {
                     </>
                 )}
             </main>
-            {user && <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} setShowSettings={setShowSettings} />}
+            {user && !preloadingData && (
+                <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} setShowSettings={setShowSettings} />
+            )}
             {/* <Analytics /> */}
         </div>
     );

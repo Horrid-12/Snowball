@@ -156,13 +156,21 @@ export const AppProvider = ({ children }) => {
             triggerHeatmapRefresh();
         };
 
+        const handleLogout = () => {
+            setGlobalHabits([]);
+            setLifetimeStats(null);
+            setHabitsLoading(false);
+        };
+
         const interval = setInterval(checkAndResetDailyData, 60000);
 
         window.addEventListener('snowball-sync-complete', handleSync);
         window.addEventListener('snowball-refresh-required', handleManualRefresh);
+        window.addEventListener('snowball-logout', handleLogout);
         return () => {
             window.removeEventListener('snowball-sync-complete', handleSync);
             window.removeEventListener('snowball-refresh-required', handleManualRefresh);
+            window.removeEventListener('snowball-logout', handleLogout);
             clearInterval(interval);
         };
     }, [checkAndResetDailyData, fetchHabits, fetchStats, triggerHeatmapRefresh]);

@@ -56,34 +56,10 @@ const Notes = () => {
     const fetchNote = async () => {
         try {
             const currentId = localStorage.getItem('snowball_active_note_id');
-            setActiveNoteId(currentId);
+            const cached = currentId ? await db.notes.get(currentId) : null;
 
-            if (!currentId) {
-                // Check if we have ANY notes in Dexie and maybe just pick the most recent one
-                const allLocal = await db.notes.toArray();
-                if (allLocal.length > 0) {
-                    const latest = allLocal.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
-                    localStorage.setItem('snowball_active_note_id', latest.id);
-                    setActiveNoteId(latest.id);
-                    setRawContent(latest.content || '');
-                    setContent(getNoteLockInfo(latest.content) ? '' : stripHtml(latest.content || ''));
-                    setActiveNoteTitle(latest.title || 'Untitled');
-                    setLastSaved(new Date(latest.updatedAt || Date.now()));
-                    setActiveNoteLocked(Boolean(getNoteLockInfo(latest.content)));
-                } else {
-                    setRawContent('');
-                    setContent('');
-                    setActiveNoteTitle(DEFAULT_NOTE_TITLE);
-                    setLastSaved(null);
-                    setActiveNoteLocked(false);
-                }
-                setHasLocalEdits(false);
-                return;
-            }
-
-            // Load from cache first
-            const cached = await db.notes.get(currentId);
             if (cached) {
+                setActiveNoteId(currentId);
                 // Strip HTML for the small view 🧼
                 setRawContent(cached.content || '');
                 setContent(getNoteLockInfo(cached.content) ? '' : stripHtml(cached.content || ''));
@@ -91,7 +67,30 @@ const Notes = () => {
                 setLastSaved(new Date(cached.updatedAt || Date.now()));
                 setHasLocalEdits(false);
                 setActiveNoteLocked(Boolean(getNoteLockInfo(cached.content)));
+                return;
             }
+
+            // Pick the most recent note in Dexie if none is selected or the stored ID no longer exists
+            const allLocal = await db.notes.toArray();
+            if (allLocal.length > 0) {
+                const latest = allLocal.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+                localStorage.setItem('snowball_active_note_id', latest.id);
+                setActiveNoteId(latest.id);
+                setRawContent(latest.content || '');
+                setContent(getNoteLockInfo(latest.content) ? '' : stripHtml(latest.content || ''));
+                setActiveNoteTitle(latest.title || 'Untitled');
+                setLastSaved(new Date(latest.updatedAt || Date.now()));
+                setActiveNoteLocked(Boolean(getNoteLockInfo(latest.content)));
+            } else {
+                localStorage.removeItem('snowball_active_note_id');
+                setActiveNoteId(null);
+                setRawContent('');
+                setContent('');
+                setActiveNoteTitle(DEFAULT_NOTE_TITLE);
+                setLastSaved(null);
+                setActiveNoteLocked(false);
+            }
+            setHasLocalEdits(false);
         } catch (err) {
             console.error("Failed to fetch notes", err);
         } finally {
@@ -159,8 +158,10 @@ const Notes = () => {
 
         const handleSync = () => fetchNote();
         const handleActiveNoteChanged = () => fetchNote();
+        const handleRefreshRequired = () => fetchCloudNotes();
         window.addEventListener('snowball-sync-complete', handleSync);
         window.addEventListener('snowball-active-note-changed', handleActiveNoteChanged);
+        window.addEventListener('snowball-refresh-required', handleRefreshRequired);
         
         // Listen for when ExpandedNotes closes or changes tab
         const handleStorage = (e) => {
@@ -174,6 +175,7 @@ const Notes = () => {
         return () => {
             window.removeEventListener('snowball-sync-complete', handleSync);
             window.removeEventListener('snowball-active-note-changed', handleActiveNoteChanged);
+            window.removeEventListener('snowball-refresh-required', handleRefreshRequired);
             window.removeEventListener('storage', handleStorage);
         };
     }, [showExpanded, isOnline]);

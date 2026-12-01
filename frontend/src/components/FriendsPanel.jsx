@@ -202,15 +202,25 @@ const FriendsPanel = ({ compact = false }) => {
         // Purge any prohibited user data from localStorage
         try { localStorage.removeItem('snowball_cached_friends'); } catch {}
 
-        // Instant render from Dexie IndexedDB cache (offline-first)
-        db.profile.get('friends').then((cached) => {
-            if (active && cached?.data) {
-                setFriendsState(cached.data);
-                setLoading(false);
-            }
-        }).catch(() => {});
+        // Wait for Dexie cache read before issuing network fetch so cached data
+        // renders immediately without flipping loading back to true.
+        const init = async () => {
+            let hasCached = false;
+            try {
+                const cached = await db.profile.get('friends');
+                if (active && cached?.data) {
+                    setFriendsState(cached.data);
+                    setLoading(false);
+                    hasCached = true;
+                }
+            } catch {}
 
-        loadFriends();
+            if (active) {
+                loadFriends({ silent: hasCached });
+            }
+        };
+        init();
+
         const interval = window.setInterval(() => {
             loadFriends({ silent: true });
         }, 10000);
@@ -218,6 +228,10 @@ const FriendsPanel = ({ compact = false }) => {
         return () => {
             active = false;
             window.clearInterval(interval);
+            if (fetchRetryRef.current) {
+                clearTimeout(fetchRetryRef.current);
+                fetchRetryRef.current = null;
+            }
         };
     }, [loadFriends]);
 

@@ -4,6 +4,7 @@ import {
     Repeat, Plus, ExternalLink, Timer, Sparkles
 } from 'lucide-react';
 import { apiFetch } from '../utils/apiClient.js';
+import { db } from '../db/db';
 import { getTagColor, loadTagColors, parseTags, getReadableTextColor } from '../utils/tagColors.js';
 import {
     getDDayText, formatDateStr, splitDateTime,
@@ -30,7 +31,12 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
             const res = await apiFetch('/api/calendar/events');
             if (res?.ok) {
                 const data = await res.json();
-                if (Array.isArray(data)) setEvents(data);
+                if (Array.isArray(data)) {
+                    setEvents(data);
+                    await db.calendarEvents.clear();
+                    if (data.length > 0) await db.calendarEvents.bulkPut(data);
+                    await db.profile.put({ id: 'calendarEventsMeta', syncedAt: Date.now() });
+                }
             }
         } catch (err) {
             console.error('Failed to fetch calendar events in summary card:', err);
@@ -40,7 +46,23 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
     }, []);
 
     useEffect(() => {
-        fetchEvents();
+        let active = true;
+        const init = async () => {
+            try {
+                const [cachedEvents, meta] = await Promise.all([
+                    db.calendarEvents.toArray(),
+                    db.profile.get('calendarEventsMeta')
+                ]);
+                if (active && (cachedEvents.length > 0 || meta?.syncedAt)) {
+                    setEvents(cachedEvents);
+                    setLoading(false);
+                }
+            } catch {}
+            if (active) {
+                fetchEvents();
+            }
+        };
+        init();
 
         const handleCalendarUpdated = (e) => {
             if (e?.detail && Array.isArray(e.detail)) {
