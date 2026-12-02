@@ -9,8 +9,8 @@
 # dispatch this workflow — they do not bundle desktop apps themselves.
 #
 # Produces:
-#   Windows:  NSIS installer (.exe) + MSI
-#   macOS:    DMG + .app bundle (universal: x86_64 + aarch64)
+#   Windows:  NSIS installer (.exe)
+#   macOS:    DMG + .app bundle (aarch64 + x86_64)
 #   Linux:    AppImage + .deb
 #
 # All artifacts + updater manifest (latest.json) are uploaded to the GitHub Release.
@@ -39,7 +39,39 @@ env:
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', inputs.version || '8.0.1') }}
 
 jobs:
+  # Build the static frontend once on Linux and share frontend/dist across all desktop runners.
+  build-frontend:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Upload frontend dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 1
+
   build-tauri:
+    needs: build-frontend
     strategy:
       fail-fast: false
       matrix:
@@ -56,10 +88,8 @@ jobs:
             bundle_target: dmg
             platform_key: darwin-aarch64
 
-          # --- macOS Intel (x86_64) ---
-          # macos-13 was fully retired by GitHub on 2025-12-04 (N-1 policy).
-          # macos-15-intel is the last x86_64 image Actions will offer, until ~Aug 2027.
-          - platform: macos-15-intel
+          # --- macOS Intel (x86_64, cross-compiled on Apple Silicon) ---
+          - platform: macos-latest
             target: x86_64-apple-darwin
             bundle_target: dmg
             platform_key: darwin-x86_64
@@ -67,7 +97,7 @@ jobs:
           # --- Linux x86_64 ---
           - platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            bundle_target: appimage
+            bundle_target: appimage,deb
             platform_key: linux-x86_64
 
     runs-on: ${{ matrix.platform }}
@@ -76,14 +106,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Download frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
+
+      - name: Install Tauri CLI
+        shell: bash
+        run: |
+          CLI_VERSION=$(node -p "require('./frontend/package.json').devDependencies['@tauri-apps/cli']")
+          npm install -g --no-audit --no-fund "@tauri-apps/cli@${CLI_VERSION}"
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -94,43 +132,22 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: frontend/src-tauri -> target
+          prefix-key: ${{ matrix.platform_key }}
+          cache-on-failure: true
 
       # --- Linux system dependencies ---
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             build-essential \
-            curl \
-            wget \
-            file \
             libssl-dev \
             libgtk-3-dev \
             libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf
-
-      # Install directly in frontend/ rather than via the root `npm run install:all`.
-      # The root package.json has a `postinstall` hook, and driving it from CI made
-      # npm recurse while two installs fought over frontend/node_modules (EPERM).
-      # A desktop bundle only needs frontend deps -- the backend is deployed to Vercel.
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci --no-audit --no-fund
-
-      - name: Build frontend
-        working-directory: frontend
-        run: npm run build
-
-      # --- Tauri signing key ---
-      - name: Setup Tauri signing
-        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: echo "Tauri signing key configured"
 
       # --- Build Tauri ---
       - name: Build Tauri (${{ matrix.platform_key }})
@@ -141,13 +158,15 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: frontend
-          args: --target ${{ matrix.target }}
+          tauriScript: tauri
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundle_target }} --config src-tauri/tauri.ci.conf.json
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: Snowball ${{ env.RELEASE_TAG }}
           releaseBody: Desktop release for ${{ env.RELEASE_TAG }}
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
+          updaterJsonPreferNsis: true
 
   # --- Merge updater manifests from all platforms into a single latest.json ---
   merge-updater:
@@ -156,109 +175,53 @@ jobs:
     if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Download release assets
+      - name: Download, merge, and upload updater manifest
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="$RELEASE_TAG"
-          echo "Downloading updater JSONs for tag: $TAG"
-
-          # Wait for draft release to be available
-          sleep 10
-
-          # Get the release ID
-          RELEASE_ID=$(gh api repos/${{ github.repository }}/releases/tags/$TAG --jq '.id' 2>/dev/null || echo "")
-
-          if [[ -z "$RELEASE_ID" ]]; then
-            echo "Release not found for tag $TAG. The tauri-action may have created it as draft."
-            # Try to find draft releases
-            RELEASE_ID=$(gh api repos/${{ github.repository }}/releases --jq ".[] | select(.tag_name == \"$TAG\") | .id" 2>/dev/null | head -1 || echo "")
-          fi
-
-          if [[ -z "$RELEASE_ID" ]]; then
-            echo "::warning::Could not find release for tag $TAG. Skipping updater merge."
-            exit 0
-          fi
-
-          echo "Found release ID: $RELEASE_ID"
-
-          # Download all latest.json files from the release
-          mkdir -p updater-parts
-          gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets" --jq '.[].name' | while read -r name; do
-            if [[ "$name" == *"latest.json"* ]]; then
-              echo "Downloading: $name"
-              gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets" \
-                --jq ".[] | select(.name == \"$name\") | .url" | while read -r url; do
-                curl -sL -H "Authorization: token $GITHUB_TOKEN" \
-                  -H "Accept: application/octet-stream" \
-                  "$url" -o "updater-parts/$name"
-              done
-            fi
-          done
-
-      - name: Merge updater manifests
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="$RELEASE_TAG"
           VERSION="${TAG#v}"
+          echo "Downloading updater JSONs for tag: $TAG"
 
-          node -e "
-            const fs = require('fs');
-            const path = require('path');
-            const dir = 'updater-parts';
+          mkdir -p updater-parts
+          if ! gh release download "$TAG" -p '*latest.json*' -D updater-parts --clobber; then
+            echo "::warning::Could not download updater manifests for tag $TAG. Skipping updater merge."
+            exit 0
+          fi
 
-            if (!fs.existsSync(dir) || fs.readdirSync(dir).length === 0) {
-              console.log('No updater parts found. Skipping merge.');
-              process.exit(0);
-            }
+          if [ -z "$(ls -A updater-parts)" ]; then
+            echo "No updater parts found. Skipping merge."
+            exit 0
+          fi
 
+          VERSION="$VERSION" node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const dir = "updater-parts";
+            const version = process.env.VERSION;
             const merged = {
-              version: '$VERSION',
-              notes: 'Snowball $VERSION desktop release',
+              version,
+              notes: `Snowball ${version} desktop release`,
               pub_date: new Date().toISOString(),
               platforms: {}
             };
 
             for (const file of fs.readdirSync(dir)) {
               try {
-                const data = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+                const data = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
                 if (data.platforms) {
                   Object.assign(merged.platforms, data.platforms);
                 }
               } catch (err) {
-                console.warn('Failed to parse ' + file + ':', err.message);
+                console.warn(`Failed to parse ${file}:`, err.message);
               }
             }
 
-            fs.writeFileSync('latest.json', JSON.stringify(merged, null, 2));
-            console.log('Merged updater manifest:');
+            fs.writeFileSync("latest.json", JSON.stringify(merged, null, 2));
+            console.log("Merged updater manifest:");
             console.log(JSON.stringify(merged, null, 2));
-          "
+          '
 
-      - name: Upload merged latest.json to release
-        if: hashFiles('latest.json') != ''
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="$RELEASE_TAG"
-          RELEASE_ID=$(gh api repos/${{ github.repository }}/releases --jq ".[] | select(.tag_name == \"$TAG\") | .id" 2>/dev/null | head -1 || echo "")
-
-          if [[ -n "$RELEASE_ID" ]]; then
-            # Delete existing latest.json if present
-            EXISTING=$(gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets" \
-              --jq '.[] | select(.name == "latest.json") | .id' 2>/dev/null || echo "")
-            if [[ -n "$EXISTING" ]]; then
-              gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$EXISTING"
-            fi
-
-            # Upload merged file
-            gh release upload "$TAG" latest.json --clobber
-            echo "Uploaded merged latest.json to release $TAG"
-          fi
+          gh release upload "$TAG" latest.json --clobber
+          echo "Uploaded merged latest.json to release $TAG"
