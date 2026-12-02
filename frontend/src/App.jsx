@@ -38,7 +38,7 @@ import { notificationService } from './services/NotificationService.js';
 import { syncService } from './services/SyncService.js';
 import { apiFetch, clearSession, hasPersistedSession, initAuthFromStorage, setUserData } from './utils/apiClient.js';
 import { getStoredCardPreferences, isCardEffectivelyVisible, saveCardPreferences } from './utils/dashboardCards.js';
-import { applyMonetTheme, generateMonetPalette } from './utils/MonetEngine.js';
+import { applyMonetTheme, generateMonetPalette, loadDynamicStyle, saveDynamicStyle } from './utils/MonetEngine.js';
 import {
     applyUserProfileLocally,
     clearUserLocalStorageCaches,
@@ -154,11 +154,6 @@ const hardRefreshWebApp = async () => {
 
 // import { Analytics } from '@vercel/analytics/react';
 
-const hexToRgb = (hex) => {
-    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-    return result ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}` : null;
-};
-
 const loadingMessages = [
     'Packing the snow...',
     'Starting the avalanche...',
@@ -210,6 +205,10 @@ function App() {
     // spacing, decoration opacity). It never carries color values, so it can
     // never overwrite a palette or a user's HEX overrides.
     const [visualIntensity, setVisualIntensity] = useState(() => loadThemeIntensity());
+
+    // Android 13 dynamic color style. Stored separately from the wallpaper seed
+    // so changing the style never changes the extracted accent.
+    const [dynamicStyle, setDynamicStyle] = useState(() => loadDynamicStyle());
 
     // Per-component color overrides, bucketed by theme so switching themes never
     // destroys a user's custom palette (see utils/themeTokens.js).
@@ -460,21 +459,9 @@ function App() {
         loadLocalTasks();
     }, [token]);
 
-    //Scrollbar JS
-    useEffect(() => {
-        if (systemAccentColor) {
-            // We set BOTH variables just to be safe across both your CSS files
-            document.documentElement.style.setProperty('--accent-color', systemAccentColor);
-            document.documentElement.style.setProperty('--color-accent', systemAccentColor);
-            const rgb = hexToRgb(systemAccentColor);
-            if (rgb) {
-                document.documentElement.style.setProperty('--accent-rgb', rgb);
-            }
-
-            // This is the "Nuclear Option" for Windows/Tauri scrollbars
-            document.documentElement.style.colorScheme = 'dark';
-        }
-    }, [systemAccentColor]);
+    // The native accent is a SEED, not a final accent. The theme effect below
+    // feeds it through the selected Material You scheme so components receive
+    // the full role palette instead of one global accent color.
     // F11 Fullscreen Toggle
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -600,6 +587,15 @@ function App() {
         };
     }, []);
 
+    const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches;
+    const isDarkMode = theme === 'dynamic' ? prefersDark : theme === 'dark' || theme === 'shack';
+    const seedAccent =
+        theme === 'custom' ? customColors.accent : systemAccentColor || user?.profile_color || '#0c51de';
+    const dynamicPalette = useMemo(
+        () => (theme === 'dynamic' ? generateMonetPalette(seedAccent, isDarkMode, dynamicStyle) : null),
+        [theme, seedAccent, isDarkMode, dynamicStyle]
+    );
+
     // Theme effect — resolves the full token map (base theme + per-component
     // overrides) and pushes it onto the root as CSS custom properties.
     useEffect(() => {
@@ -623,25 +619,16 @@ function App() {
             localStorage.setItem('snowball_theme', theme);
             saveThemeStyle(themeStyle);
             saveThemeIntensity(visualIntensity);
+            saveDynamicStyle(dynamicStyle);
 
-            const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches;
-            const isDarkMode = theme === 'dynamic' ? prefersDark : theme === 'dark' || theme === 'shack';
-
-            const seedAccent =
-                theme === 'custom' ? customColors.accent : systemAccentColor || user?.profile_color || '#0c51de';
-
-            let monetPalette = null;
-            if (theme === 'dynamic') {
-                monetPalette = generateMonetPalette(seedAccent, isDarkMode);
-                if (monetPalette) {
-                    applyMonetTheme(monetPalette);
-                }
+            if (theme === 'dynamic' && dynamicPalette) {
+                applyMonetTheme(dynamicPalette);
             }
 
             const tokens = resolveThemeTokens(theme, {
                 customColors,
                 overrides: getThemeOverridesFor(themeOverrides, theme),
-                monetPalette
+                monetPalette: dynamicPalette
             });
 
             applyThemeTokens(tokens, theme);
@@ -657,7 +644,7 @@ function App() {
             console.error('Critical theme error caught:', error);
             // Fallback to basic CSS if possible
         }
-    }, [theme, themeStyle, visualIntensity, customColors, systemAccentColor, user, themeOverrides]);
+    }, [theme, themeStyle, visualIntensity, customColors, dynamicPalette, dynamicStyle, user, themeOverrides]);
 
     // Persist per-component overrides whenever they change.
     useEffect(() => {
@@ -1405,6 +1392,16 @@ function App() {
         }
     }, []);
 
+    const handleDynamicStyleChange = useCallback((newStyle) => {
+        setDynamicStyle(newStyle);
+        setActiveThemePreset('');
+        try {
+            localStorage.removeItem('snowball_theme_preset');
+        } catch {
+            /* storage unavailable */
+        }
+    }, []);
+
     // Intensity is independent of style and palette, so it never clears the
     // active preset and never touches color overrides.
     const handleVisualIntensityChange = useCallback((intensity) => {
@@ -1440,9 +1437,10 @@ function App() {
         () =>
             resolveThemeTokens(theme, {
                 customColors,
-                overrides: getThemeOverridesFor(themeOverrides, theme)
+                overrides: getThemeOverridesFor(themeOverrides, theme),
+                monetPalette: dynamicPalette
             }),
-        [theme, customColors, themeOverrides]
+        [theme, customColors, themeOverrides, dynamicPalette]
     );
 
     const handleUpdateDashboardCards = useCallback(
@@ -2620,6 +2618,9 @@ function App() {
                             onThemeStyleChange={handleThemeStyleChange}
                             visualIntensity={visualIntensity}
                             onVisualIntensityChange={handleVisualIntensityChange}
+                            dynamicStyle={dynamicStyle}
+                            onDynamicStyleChange={handleDynamicStyleChange}
+                            dynamicSeed={seedAccent}
                             customColors={customColors}
                             setCustomColors={setCustomColors}
                             themeTokens={resolvedThemeTokens}

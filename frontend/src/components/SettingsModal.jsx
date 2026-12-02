@@ -57,6 +57,12 @@ import {
     THEME_STYLE_KEY,
     THEME_TOKENS
 } from '../utils/themeTokens.js';
+import {
+    DEFAULT_DYNAMIC_STYLE,
+    DYNAMIC_STYLE_KEY,
+    normalizeDynamicStyle,
+    saveDynamicStyle
+} from '../utils/MonetEngine.js';
 import TagColorInput from './TagColorInput.jsx';
 import ThemeCustomizer from './ThemeCustomizer.jsx';
 
@@ -92,8 +98,7 @@ const SETTINGS_SECTIONS = [
     { id: 'general', title: 'General', description: 'Identity, daily reset, penalties, and reminders.' },
     { id: 'dashboard', title: 'Dashboard Cards', description: 'Show or hide cards on your dashboard.' },
     { id: 'themes', title: 'Themes & Tags', description: 'Appearance, custom colors, tags, and backup.' },
-    { id: 'technical', title: 'Technical', description: 'Build info, integrations, updates, and recovery.' },
-    { id: 'account', title: 'Account', description: 'Save preferences or sign out.' }
+    { id: 'technical', title: 'Technical', description: 'Build info, integrations, updates, and recovery.' }
 ];
 
 const SettingsAccordionHeader = ({ section, expanded, onToggle }) => (
@@ -128,6 +133,9 @@ const SettingsModal = ({
     onThemeStyleChange = null,
     visualIntensity = DEFAULT_THEME_INTENSITY,
     onVisualIntensityChange = null,
+    dynamicStyle = DEFAULT_DYNAMIC_STYLE,
+    onDynamicStyleChange = null,
+    dynamicSeed = null,
     customColors,
     setCustomColors,
     themeTokens = null,
@@ -1142,13 +1150,16 @@ const SettingsModal = ({
     };
 
     const buildThemesAndTagsBackup = () => ({
-        version: 2,
+        version: 3,
         exportedAt: new Date().toISOString(),
         theme: normalizeThemeId(localStorage.getItem('snowball_theme') || theme, 'riff'),
         themeStyle: normalizeThemeStyle(localStorage.getItem(THEME_STYLE_KEY) || themeStyle),
         // Structural loudness only. Importing an older backup without this
         // field leaves the current intensity untouched.
         visualIntensity: normalizeThemeIntensity(localStorage.getItem(THEME_INTENSITY_KEY) || visualIntensity),
+        // Dynamic color style is independent of the wallpaper seed and of the
+        // component-level HEX overrides.
+        dynamicColorStyle: normalizeDynamicStyle(localStorage.getItem(DYNAMIC_STYLE_KEY) || dynamicStyle),
         customColors: parseStoredJson(localStorage.getItem('snowball_custom_colors'), customColors || null),
         // Complete per-component color configuration, bucketed per theme.
         // Older Snowball builds ignore this field; older backups simply do not
@@ -1186,6 +1197,12 @@ const SettingsModal = ({
             const restoredIntensity = normalizeThemeIntensity(data.visualIntensity);
             saveThemeIntensity(restoredIntensity);
             if (onVisualIntensityChange) onVisualIntensityChange(restoredIntensity);
+        }
+
+        if (data.dynamicColorStyle) {
+            const restoredDynamicStyle = normalizeDynamicStyle(data.dynamicColorStyle);
+            saveDynamicStyle(restoredDynamicStyle);
+            if (onDynamicStyleChange) onDynamicStyleChange(restoredDynamicStyle);
         }
 
         if (data.customColors) {
@@ -2540,6 +2557,9 @@ const SettingsModal = ({
                                     onThemeStyleChange={onThemeStyleChange}
                                     visualIntensity={visualIntensity}
                                     onVisualIntensityChange={onVisualIntensityChange}
+                                    dynamicStyle={dynamicStyle}
+                                    onDynamicStyleChange={onDynamicStyleChange}
+                                    dynamicSeed={dynamicSeed}
                                     customColors={customColors}
                                     setCustomColors={setCustomColors}
                                     themeTokens={themeTokens}
@@ -2572,8 +2592,9 @@ const SettingsModal = ({
                                     </button>
                                 </div>
                                 <p style={{ fontSize: '0.64rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-                                    Backups include every theme, the visual style and intensity, every component color,
-                                    custom tag colors, and the Follow theme flag. Older backups still import safely.
+                                    Backups include every theme, the visual style and intensity, the dynamic color
+                                    style, every component color, custom tag colors, and the Follow theme flag. Older
+                                    backups still import safely.
                                 </p>
                             </div>
                         </div>
@@ -3028,16 +3049,14 @@ const SettingsModal = ({
                             )}
                         </div>
 
-                        {/* Account Section */}
-                        <SettingsAccordionHeader
-                            section={SETTINGS_SECTIONS[4]}
-                            expanded={expandedSection === 'account'}
-                            onToggle={() => setExpandedSection((prev) => (prev === 'account' ? null : 'account'))}
-                        />
+                        {/* Save / sign out */}
                         <div
-                            id="settings-account"
-                            className={`settings-section${expandedSection === 'account' ? ' is-expanded' : ''}`}
-                            style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
+                            style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '0.75rem',
+                                marginTop: '1.5rem'
+                            }}
                         >
                             <div>
                                 <button

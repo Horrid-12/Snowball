@@ -769,24 +769,70 @@ const buildCustomBase = (customColors = {}) => {
     };
 };
 
-const buildMonetBase = (palette) => {
+const buildMonetTheme = (palette) => {
     if (!palette) return null;
-    const pick = (key, fallback) => normalizeHexColor(palette[key], fallback);
-    const dark = isDarkColor(pick('background', '#0f172a'));
+    const pick = (key, fallback = null) => normalizeHexColor(palette[key], fallback);
+
+    const primary = pick('primary', '#5b9dff');
+    const secondary = pick('secondary', primary);
+    const tertiary = pick('tertiary', primary);
+    const error = pick('error', '#ef4444');
+    const surface = pick('surface', '#1e293b');
+    const surfaceVariant = pick('surfaceVariant', surface);
+    const surfaceContainerLowest = pick('surfaceContainerLowest', surface);
+    const surfaceContainerLow = pick('surfaceContainerLow', surface);
+    const surfaceContainer = pick('surfaceContainer', surface);
+    const surfaceContainerHigh = pick('surfaceContainerHigh', surfaceContainer);
+    const surfaceContainerHighest = pick('surfaceContainerHighest', surfaceContainerHigh);
+    const onSurface = pick('onSurface', pick('onBackground', '#f8fafc'));
+    const heatmapEmpty = pick('surfaceContainerHigh', surfaceContainer);
+
     return {
-        bgPrimary: pick('background', '#0f172a'),
-        bgSecondary: pick('surfaceVariant', pick('surface', '#1e293b')),
-        textPrimary: pick('onBackground', '#f8fafc'),
-        textSecondary: pick('onSurfaceVariant', '#94a3b8'),
-        border: pick('outline', '#334155'),
-        accent: pick('primary', '#5b9dff'),
-        accentAlt: pick('tertiary', '#7dd3fc'),
-        accentWarm: pick('error', '#ef4444'),
-        card: pick('surface', '#1e293b'),
-        notes: mixHex(pick('surfaceVariant', '#1e293b'), pick('surface', '#1e293b'), 0.35),
-        scratchpad: mixHex(pick('surfaceVariant', '#1e293b'), pick('surface', '#1e293b'), 0.6),
-        success: dark ? '#34d399' : '#10b981',
-        danger: pick('error', '#ef4444')
+        base: {
+            bgPrimary: pick('background', surface),
+            bgSecondary: surfaceVariant,
+            textPrimary: onSurface,
+            textSecondary: pick('onSurfaceVariant', '#94a3b8'),
+            border: pick('outlineVariant', pick('outline', '#334155')),
+            accent: primary,
+            accentAlt: tertiary,
+            accentWarm: secondary,
+            card: surfaceContainer,
+            cardElevated: surfaceContainerHigh,
+            taskCard: surfaceContainerLow,
+            modal: surfaceContainerHigh,
+            popover: surfaceContainerHighest,
+            notes: surfaceContainerLow,
+            scratchpad: surfaceContainerLowest,
+            success: tertiary,
+            danger: error
+        },
+        extra: {
+            buttonPrimary: primary,
+            buttonPrimaryText: pick('onPrimary', getReadableTextColor(primary)),
+            buttonSecondary: pick('secondaryContainer', secondary),
+            buttonSecondaryText: pick('onSecondaryContainer', getReadableTextColor(secondary)),
+            navActive: pick('primaryContainer', primary),
+            navActiveText: pick('onPrimaryContainer', getReadableTextColor(primary)),
+            hover: pick('secondaryContainer', surfaceContainerHigh),
+            input: surfaceContainerLow,
+            inputBorder: pick('outline', '#334155'),
+            focus: primary,
+            timer: surfaceContainer,
+            timerProgress: primary,
+            habit: secondary,
+            calendar: pick('tertiaryContainer', tertiary),
+            heatmapEmpty,
+            heatmap1: mixHex(primary, heatmapEmpty, 0.78),
+            heatmap2: mixHex(primary, heatmapEmpty, 0.55),
+            heatmap3: mixHex(primary, heatmapEmpty, 0.3),
+            heatmap4: primary,
+            statusActive: primary,
+            statusDone: tertiary,
+            statusOverdue: error,
+            chartPrimary: primary,
+            chartSecondary: tertiary
+        }
     };
 };
 
@@ -818,8 +864,13 @@ export const resolveThemeTokens = (theme, options = {}) => {
     if (theme === 'custom') {
         base = buildCustomBase(customColors);
     } else if (theme === 'dynamic') {
-        base = buildMonetBase(monetPalette) || DARK_BASE;
-        if (!monetPalette) extra = {};
+        const monet = buildMonetTheme(monetPalette);
+        if (monet) {
+            base = monet.base;
+            extra = monet.extra;
+        } else {
+            base = DARK_BASE;
+        }
     } else if (theme === 'riff') {
         base = { ...RIFF_BASE };
         extra = RIFF_DERIVED;

@@ -4,6 +4,7 @@ import {
     DEFAULT_CUSTOM_COLORS,
     DEFAULT_THEME_INTENSITY,
     getContrastRatio,
+    isDarkColor,
     isHexColor,
     normalizeHexColor,
     resolveThemeTokens,
@@ -14,6 +15,11 @@ import {
     THEME_TOKENS,
     tokenStyle
 } from '../utils/themeTokens.js';
+import {
+    DEFAULT_DYNAMIC_STYLE,
+    DYNAMIC_COLOR_STYLES,
+    generateMonetPalette
+} from '../utils/MonetEngine.js';
 
 const HEX_DRAFT = /^#?[0-9a-fA-F]{0,6}$/;
 const COMPLETE_HEX = /^#?[0-9a-fA-F]{6}$/;
@@ -479,12 +485,27 @@ const ThemeCustomizer = ({
     onResetThemeColor,
     onResetThemeGroup,
     onResetAllThemeColors,
-    showDynamic = false
+    showDynamic = false,
+    dynamicStyle = DEFAULT_DYNAMIC_STYLE,
+    onDynamicStyleChange,
+    dynamicSeed = null
 }) => {
     const [activeGroup, setActiveGroup] = useState('global');
 
     const overrideCount = Object.keys(themeOverrides || {}).length;
     const tokens = themeTokens || {};
+    const dynamicPreviewSeed = dynamicSeed || tokens.accent || '#0c51de';
+    const dynamicPreviewIsDark = isDarkColor(tokens.bgPrimary || '#0f172a');
+    const dynamicStylePreviews = useMemo(
+        () =>
+            Object.fromEntries(
+                DYNAMIC_COLOR_STYLES.map((style) => [
+                    style.id,
+                    generateMonetPalette(dynamicPreviewSeed, dynamicPreviewIsDark, style.id)
+                ])
+            ),
+        [dynamicPreviewSeed, dynamicPreviewIsDark]
+    );
 
     const visibleThemes = useMemo(
         () => THEME_OPTIONS.filter((option) => option.id !== 'dynamic' || showDynamic),
@@ -498,11 +519,12 @@ const ThemeCustomizer = ({
             // separate layer (shown in the live preview and Component colors
             // below), so including them here made an active theme's card drift
             // away from the palette it claims to represent.
-            const resolved = resolveThemeTokens(option.id, { customColors });
+            const monetPalette = option.id === 'dynamic' ? dynamicStylePreviews[dynamicStyle] : null;
+            const resolved = resolveThemeTokens(option.id, { customColors, monetPalette });
             map[option.id] = [resolved.bgPrimary, resolved.accent, resolved.accentAlt, resolved.card];
         });
         return map;
-    }, [visibleThemes, customColors]);
+    }, [visibleThemes, customColors, dynamicStylePreviews, dynamicStyle]);
 
     const groupTokens = THEME_TOKENS.filter((token) => token.group === activeGroup);
     const groupOverrideCount = (groupId) =>
@@ -810,6 +832,107 @@ const ThemeCustomizer = ({
                 {theme === 'custom' && (
                     <LegacyCustomColors customColors={customColors} setCustomColors={setCustomColors} />
                 )}
+
+                {showDynamic && theme === 'dynamic' && (
+                    <div style={{ marginTop: '1rem' }}>
+                        <h3 style={{ fontSize: '0.95rem', margin: '0 0 0.35rem' }}>Dynamic color style</h3>
+                        <p style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', margin: '0 0 0.6rem' }}>
+                            Android 13 theme styles. Every palette is generated from the current wallpaper seed, so
+                            switching styles changes how that seed is distributed — not the seed itself.
+                        </p>
+                        <div
+                            style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                                gap: '0.6rem'
+                            }}
+                        >
+                            {DYNAMIC_COLOR_STYLES.map((style) => {
+                                const isActive = dynamicStyle === style.id;
+                                const preview = dynamicStylePreviews[style.id];
+                                const swatches = preview
+                                    ? [
+                                          preview.primary,
+                                          preview.secondary,
+                                          preview.tertiary,
+                                          preview.primaryContainer,
+                                          preview.surfaceContainerHigh
+                                      ].filter(Boolean)
+                                    : [];
+                                return (
+                                    <button
+                                        key={style.id}
+                                        type="button"
+                                        className="theme-preset-card"
+                                        data-active={isActive}
+                                        onClick={() => onDynamicStyleChange?.(style.id)}
+                                        aria-pressed={isActive}
+                                        style={{ textAlign: 'left' }}
+                                    >
+                                        <div
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                gap: '0.4rem'
+                                            }}
+                                        >
+                                            <span
+                                                style={{
+                                                    fontSize: '0.82rem',
+                                                    fontWeight: 800,
+                                                    fontFamily: 'var(--font-display)'
+                                                }}
+                                            >
+                                                {style.label}
+                                            </span>
+                                            {isActive && (
+                                                <span
+                                                    style={{
+                                                        fontSize: '0.58rem',
+                                                        fontWeight: 800,
+                                                        color: 'var(--accent-color)',
+                                                        textTransform: 'uppercase',
+                                                        letterSpacing: '0.05em'
+                                                    }}
+                                                >
+                                                    Active
+                                                </span>
+                                            )}
+                                        </div>
+                                        <span style={{ display: 'flex', gap: '0.18rem', margin: '0.5rem 0' }}>
+                                            {swatches.map((swatch) => (
+                                                <span
+                                                    key={`${style.id}-${swatch}`}
+                                                    style={{
+                                                        width: '18px',
+                                                        height: '18px',
+                                                        borderRadius: '50%',
+                                                        background: swatch,
+                                                        border: '1px solid var(--border-color)'
+                                                    }}
+                                                />
+                                            ))}
+                                        </span>
+                                        <div
+                                            style={{
+                                                fontSize: '0.66rem',
+                                                color: 'var(--text-secondary)',
+                                                lineHeight: 1.4
+                                            }}
+                                        >
+                                            {style.blurb}
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <p style={{ fontSize: '0.62rem', color: 'var(--text-secondary)', margin: '0.55rem 0 0' }}>
+                            Rainbow and Fruit Salad are intentionally not offered for wallpaper extraction; Android
+                            documents them for static color themes instead.
+                        </p>
+                    </div>
+                )}
             </div>
 
             {/* Component colors */}
@@ -845,7 +968,7 @@ const ThemeCustomizer = ({
                     style={{
                         display: 'flex',
                         gap: '0.4rem',
-                        overflowX: 'auto',
+                        flexWrap: 'wrap',
                         paddingBottom: '0.35rem',
                         marginBottom: '0.55rem'
                     }}
@@ -874,10 +997,19 @@ const ThemeCustomizer = ({
                             alignItems: 'center',
                             justifyContent: 'space-between',
                             gap: '0.5rem',
+                            flexWrap: 'wrap',
                             marginBottom: '0.5rem'
                         }}
                     >
-                        <p style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', margin: 0 }}>
+                        <p
+                            style={{
+                                fontSize: '0.68rem',
+                                color: 'var(--text-secondary)',
+                                margin: 0,
+                                flex: '1 1 220px',
+                                minWidth: 0
+                            }}
+                        >
                             {activeGroupMeta.blurb}
                         </p>
                         <button
@@ -895,7 +1027,8 @@ const ThemeCustomizer = ({
                                         ? 'var(--text-secondary)'
                                         : 'var(--accent-color)',
                                 opacity: groupOverrideCount(activeGroup) === 0 ? 0.5 : 1,
-                                whiteSpace: 'nowrap'
+                                whiteSpace: 'nowrap',
+                                flexShrink: 0
                             }}
                         >
                             Reset group
