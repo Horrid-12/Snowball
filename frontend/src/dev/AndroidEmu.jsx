@@ -124,25 +124,10 @@ ${
     options.safeArea
         ? `
 /* A WebView with viewport-fit=cover reports real insets here; an iframe never does.
-   Re-declare the app's inset-aware rules against the emulated bar heights. */
-.bottom-nav { padding-bottom: calc(0.45rem + ${INSET_BOTTOM}px) !important; }
-
-@media (max-width: 768px) {
-    .expanded-notes-overlay {
-        padding:
-            max(0.5rem, ${INSET_TOP}px)
-            max(0.5rem, 0px)
-            max(0.5rem, ${INSET_BOTTOM}px)
-            max(0.5rem, 0px) !important;
-    }
-}
-
-@media (max-width: 480px) {
-    .bottom-nav { padding-bottom: calc(0.28rem + ${INSET_BOTTOM}px) !important; }
-}
-
-@media (max-width: 380px) {
-    .bottom-nav { padding-bottom: calc(0.22rem + ${INSET_BOTTOM}px) !important; }
+   Mirror Capacitor SystemBars CSS vars against the emulated bar heights. */
+:root {
+    --safe-area-inset-top: ${INSET_TOP}px;
+    --safe-area-inset-bottom: ${INSET_BOTTOM}px;
 }
 `
         : ''

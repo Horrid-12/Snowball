@@ -219,6 +219,7 @@ export const ScopeDialog = ({ action, event, date, onConfirm, onCancel }) => {
     const actionName = action === 'delete' ? 'Delete' : action === 'move' ? 'Move' : 'Edit';
     return (
         <div
+            className="modal-scroll-lock"
             style={{
                 position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)',
                 display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200

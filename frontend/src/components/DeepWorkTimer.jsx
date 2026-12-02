@@ -285,10 +285,10 @@ const SessionEditorModal = ({ sessions, dayStart, dayEnd, subjects, tagColors, o
     };
 
     return (
-        <div style={{
+        <div className="modal-scroll-lock" style={{
             position: 'fixed', inset: 0, zIndex: 9999,
             background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: '1rem'
+            padding: 'calc(var(--safe-top) + 1rem) max(1rem, var(--safe-right)) calc(var(--safe-bottom) + 1rem) max(1rem, var(--safe-left))'
         }} onClick={onClose}>
             <div onClick={(e) => e.stopPropagation()} style={{
                 background: 'var(--bg-secondary)', borderRadius: '1rem',

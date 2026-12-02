@@ -1014,18 +1014,18 @@ const ExpandedNotes = ({ onClose, initialContent }) => {
             className="expanded-notes-overlay"
             style={{
                 position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-                backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 3000,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                padding: '1rem'
+                backgroundColor: 'var(--bg-primary)', zIndex: 3000,
+                display: 'flex', alignItems: 'stretch', justifyContent: 'stretch',
+                padding: 0
             }}
         >
             <motion.div 
                 className="expanded-notes-shell"
                 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
                 style={{
-                    background: 'var(--bg-primary)', width: '100%', maxWidth: '1100px', height: '90vh',
-                    borderRadius: '1.25rem', border: '1px solid var(--border-color)',
-                    display: 'flex', flexDirection: 'column', boxShadow: '0 30px 60px -12px rgba(0,0,0,0.5)',
+                    background: 'var(--bg-primary)', width: '100%', maxWidth: 'none', height: '100dvh',
+                    maxHeight: '100dvh', borderRadius: 0, border: 'none',
+                    display: 'flex', flexDirection: 'column', boxShadow: 'none',
                     overflow: 'hidden', position: 'relative'
                 }}
             >
@@ -1328,19 +1328,25 @@ const ExpandedNotes = ({ onClose, initialContent }) => {
                     .hover-bg:hover { background: var(--bg-secondary) !important; }
                     @media (max-width: 768px) {
                         .expanded-notes-overlay {
-                            padding:
-                                max(0.5rem, env(safe-area-inset-top, 0px))
-                                max(0.5rem, env(safe-area-inset-right, 0px))
-                                max(0.5rem, env(safe-area-inset-bottom, 0px))
-                                max(0.5rem, env(safe-area-inset-left, 0px)) !important;
+                            padding: 0 !important;
+                            align-items: stretch !important;
+                            justify-content: stretch !important;
+                            background-color: var(--bg-primary) !important;
                         }
                         .expanded-notes-shell {
-                            height: min(100dvh - 1rem, 92vh) !important;
-                            max-height: min(100dvh - 1rem, 92vh) !important;
-                            border-radius: 1rem !important;
+                            width: 100% !important;
+                            max-width: 100% !important;
+                            height: 100dvh !important;
+                            max-height: 100dvh !important;
+                            border-radius: 0 !important;
+                            border: none !important;
+                            box-shadow: none !important;
                         }
                         .expanded-notes-topbar {
                             min-height: 3.5rem;
+                            padding-top: var(--safe-top) !important;
+                            padding-left: var(--safe-left) !important;
+                            padding-right: var(--safe-right) !important;
                         }
                         .expanded-notes-tabs-strip {
                             padding: 0.4rem 0.5rem !important;
@@ -1350,7 +1356,7 @@ const ExpandedNotes = ({ onClose, initialContent }) => {
                             padding: 0 0.2rem !important;
                         }
                         .expanded-notes-toolbar {
-                            padding: 0.75rem 1rem !important;
+                            padding: 0.75rem max(1rem, var(--safe-right)) 0.75rem max(1rem, var(--safe-left)) !important;
                             gap: 0.5rem !important;
                             align-items: stretch !important;
                         }
@@ -1361,7 +1367,7 @@ const ExpandedNotes = ({ onClose, initialContent }) => {
                             gap: 0.5rem !important;
                         }
                         .expanded-notes-content {
-                            padding: 1rem !important;
+                            padding: 1rem max(1rem, var(--safe-right)) calc(1rem + var(--safe-bottom)) max(1rem, var(--safe-left)) !important;
                         }
                         .tiptap-editor .ProseMirror {
                             font-size: 1rem;
@@ -1377,20 +1383,8 @@ const ExpandedNotes = ({ onClose, initialContent }) => {
                         }
                     }
                     @media (max-width: 480px) {
-                        .expanded-notes-overlay {
-                            padding:
-                                max(0.25rem, env(safe-area-inset-top, 0px))
-                                max(0.25rem, env(safe-area-inset-right, 0px))
-                                max(0.25rem, env(safe-area-inset-bottom, 0px))
-                                max(0.25rem, env(safe-area-inset-left, 0px)) !important;
-                        }
-                        .expanded-notes-shell {
-                            height: min(100dvh - 0.5rem, 100vh) !important;
-                            max-height: min(100dvh - 0.5rem, 100vh) !important;
-                            border-radius: 0.85rem !important;
-                        }
                         .expanded-notes-content {
-                            padding: 0.75rem !important;
+                            padding: 0.75rem max(0.75rem, var(--safe-right)) calc(0.75rem + var(--safe-bottom)) max(0.75rem, var(--safe-left)) !important;
                         }
                         .expanded-notes-tab {
                             max-width: 112px !important;

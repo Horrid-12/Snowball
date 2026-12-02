@@ -539,6 +539,7 @@ export const ModalSkeleton = ({ title = 'Loading...', height = '350px' }) => (
 
 export const SettingsModalSkeleton = () => (
     <div
+        className="modal-scroll-lock"
         role="status"
         aria-label="Loading settings"
         style={{
@@ -597,6 +598,7 @@ export const SettingsModalSkeleton = () => (
 
 export const HistoryModalSkeleton = () => (
     <div
+        className="modal-scroll-lock"
         role="status"
         aria-label="Loading history"
         style={{
@@ -680,7 +682,7 @@ export const CalculatorModalSkeleton = () => (
 
 export const ComposerModalSkeleton = () => (
     <>
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1199 }} />
+        <div className="modal-scroll-lock" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1199 }} />
         <div
             role="status"
             aria-label="Loading task composer"

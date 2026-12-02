@@ -52,6 +52,7 @@ const TaskComposerPanel = ({ onClose, onTaskAdded, isMobile }) => {
                 />
             )}
             <motion.div
+                className="modal-scroll-lock"
                 initial={{ opacity: 0, y: isMobile ? 50 : 0, x: isMobile ? 0 : 24, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, x: 0, scale: 1 }}
                 exit={{ opacity: 0, y: isMobile ? 50 : 0, x: isMobile ? 0 : 24, scale: 0.98 }}
@@ -80,7 +81,9 @@ const TaskComposerPanel = ({ onClose, onTaskAdded, isMobile }) => {
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                padding: '1rem 1rem 0.75rem',
+                padding: isMobile
+                    ? 'calc(var(--safe-top) + 0.85rem) max(1rem, var(--safe-right)) 0.75rem max(1rem, var(--safe-left))'
+                    : '1rem 1rem 0.75rem',
                 borderBottom: '1px solid var(--border-color)',
                 background: 'color-mix(in srgb, var(--bg-card) 78%, transparent)'
             }}>
@@ -109,7 +112,9 @@ const TaskComposerPanel = ({ onClose, onTaskAdded, isMobile }) => {
             </div>
 
             <div style={{
-                padding: isMobile ? `1rem 1rem ${keyboardPadding}px` : '1rem',
+                padding: isMobile
+                    ? `1rem max(1rem, var(--safe-right)) calc(${keyboardPadding}px + var(--safe-bottom)) max(1rem, var(--safe-left))`
+                    : '1rem',
                 overflowY: 'auto',
                 flex: 1
             }}>

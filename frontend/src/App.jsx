@@ -634,6 +634,21 @@ function App() {
             applyThemeTokens(tokens, theme);
             localStorage.setItem('snowball_accent_color', tokens.accent);
 
+            if (Capacitor.isNativePlatform()) {
+                const bgHex = String(tokens?.bg || '').trim();
+                let darkBg = isDarkMode;
+                if (/^#[0-9a-fA-F]{6}$/.test(bgHex)) {
+                    const r = parseInt(bgHex.slice(1, 3), 16) / 255;
+                    const g = parseInt(bgHex.slice(3, 5), 16) / 255;
+                    const b = parseInt(bgHex.slice(5, 7), 16) / 255;
+                    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    darkBg = lum < 0.5;
+                }
+                Capacitor.Plugins?.SystemBars?.setStyle?.({
+                    style: darkBg ? 'DARK' : 'LIGHT'
+                }).catch?.(() => {});
+            }
+
             // Keep the legacy custom-theme payload in sync for backups.
             if (theme === 'custom') {
                 localStorage.setItem('snowball_custom_colors', JSON.stringify(customColors));
@@ -1882,7 +1897,7 @@ function App() {
             className="app-container"
             style={{
                 padding: isMobile
-                    ? `calc(env(safe-area-inset-top, 0px) + 0.65rem) 0.5rem calc(env(safe-area-inset-bottom, 0px) + 0.5rem)`
+                    ? `calc(var(--safe-top) + 0.5rem) max(0.5rem, var(--safe-right)) calc(var(--safe-bottom) + 5.5rem) max(0.5rem, var(--safe-left))`
                     : '2rem',
                 maxWidth: isMobile ? '100vw' : '1200px',
                 margin: isMobile ? '0' : '0 auto',
@@ -1913,7 +1928,7 @@ function App() {
                         }
                         style={{
                             position: 'fixed',
-                            top: isMobile ? 'calc(env(safe-area-inset-top, 0px) + 0.75rem)' : '1rem',
+                            top: isMobile ? 'calc(var(--safe-top) + 0.75rem)' : '1rem',
                             left: '50%',
                             translateX: '-50%',
                             zIndex: 1000,
@@ -1938,9 +1953,9 @@ function App() {
             <div
                 style={{
                     position: 'fixed',
-                    top: isMobile ? 'calc(env(safe-area-inset-top, 0px) + 3.75rem)' : '1.5rem',
-                    right: isMobile ? '0.75rem' : '1.5rem',
-                    left: isMobile ? '0.75rem' : 'auto',
+                    top: isMobile ? 'calc(var(--safe-top) + 3.75rem)' : '1.5rem',
+                    right: isMobile ? 'max(0.75rem, var(--safe-right))' : '1.5rem',
+                    left: isMobile ? 'max(0.75rem, var(--safe-left))' : 'auto',
                     zIndex: 1200,
                     display: 'flex',
                     flexDirection: 'column',
@@ -2475,6 +2490,7 @@ function App() {
 
             {showCalendar && user && (
                 <div
+                    className="modal-scroll-lock"
                     style={{
                         position: 'fixed',
                         top: 0,
@@ -2488,7 +2504,9 @@ function App() {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        padding: isMobile ? '1rem 0.5rem' : '2rem'
+                        padding: isMobile
+                            ? 'calc(var(--safe-top) + 0.75rem) max(0.5rem, var(--safe-right)) calc(var(--safe-bottom) + 0.75rem) max(0.5rem, var(--safe-left))'
+                            : '2rem'
                     }}
                 >
                     <div
@@ -2643,6 +2661,7 @@ function App() {
 
                 {isShowingLoadingScreen ? (
                     <div
+                        className="modal-scroll-lock"
                         style={{
                             position: 'fixed',
                             inset: 0,

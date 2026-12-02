@@ -1405,7 +1405,7 @@ const SettingsModal = ({
             }}
         >
             <div
-                className="settings-dialog"
+                className={`settings-dialog${isNativeAndroidRuntime ? ' settings-dialog-fullscreen' : ''}`}
                 style={{
                     background: 'var(--modal-bg)',
                     borderRadius: isNativeAndroidRuntime ? '0' : '1.25rem',
@@ -1431,7 +1431,7 @@ const SettingsModal = ({
                         justifyContent: 'space-between',
                         alignItems: 'center',
                         padding: isNativeAndroidRuntime
-                            ? 'calc(env(safe-area-inset-top, 0px) + 1.15rem) 1.15rem 1.15rem'
+                            ? 'calc(var(--safe-top) + 1.15rem) max(1.15rem, var(--safe-right)) 1.15rem max(1.15rem, var(--safe-left))'
                             : '1.15rem 1.35rem',
                         borderBottom: '1px solid var(--border-color)',
                         flexShrink: 0
@@ -1535,8 +1535,8 @@ const SettingsModal = ({
                             overflowX: 'hidden',
                             overflowY: 'auto',
                             padding: isNativeAndroidRuntime
-                                ? '1rem 1rem calc(env(safe-area-inset-bottom, 0px) + 5rem)'
-                                : '1.25rem 1.35rem'
+                                ? '1rem max(1rem, var(--safe-right)) calc(var(--safe-bottom) + 5rem) max(1rem, var(--safe-left))'
+                                : '1.25rem 1.35rem calc(var(--safe-bottom) + 1.25rem)'
                         }}
                     >
                         {/* General Section */}

@@ -395,6 +395,7 @@ const EventFormModal = ({ open, initialData, formKey, onClose, onSubmit, onSaveA
     return (
         <AnimatePresence>
             <motion.div
+                className="modal-scroll-lock"
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                 style={{
 position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
@@ -1806,6 +1807,7 @@ const importSelectedGoogleEvents = useCallback(() => {
         <AnimatePresence>
             {showGoogleSync && (
                 <motion.div
+                    className="modal-scroll-lock"
                     initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                     style={{
                         position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
@@ -1976,7 +1978,7 @@ const importSelectedGoogleEvents = useCallback(() => {
                 }
                 /* Compact phone month view (Samsung Calendar style) */
                 @media (max-width: 560px) {
-                    .calendar-modal-root { padding: 0.75rem 0.85rem calc(env(safe-area-inset-bottom, 0px) + 1rem) !important; }
+                    .calendar-modal-root { padding: 0.75rem 0.85rem calc(var(--safe-bottom) + 1rem) !important; }
                     .calendar-modal-header { padding-top: 0 !important; padding-bottom: 0.75rem !important; gap: 0.5rem !important; }
                     .calendar-modal-header h2 { font-size: 1.05rem !important; min-width: 110px !important; }
                     .calendar-compact { display: flex; flex-direction: column; gap: 1rem; }
