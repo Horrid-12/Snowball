@@ -23,7 +23,7 @@ import {
     X
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { isTauriDesktop } from '../config.js';
+import { isAndroidPreview, isTauriDesktop } from '../config.js';
 import { db } from '../db/db.js';
 import { ViewStickers } from './Doodles.jsx';
 import { desktopUpdateService } from '../services/DesktopUpdateService.js';
@@ -2548,7 +2548,7 @@ const SettingsModal = ({
                                     onResetThemeColor={onResetThemeColor}
                                     onResetThemeGroup={onResetThemeGroup}
                                     onResetAllThemeColors={onResetAllThemeColors}
-                                    showDynamic={platform === 'android'}
+                                    showDynamic={platform === 'android' || isAndroidPreview}
                                 />
 
                                 <div

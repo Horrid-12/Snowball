@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ANDROID_PREVIEW_PARAM } from '../config.js';
 import './AndroidEmu.css';
 
 const STORAGE_KEY = 'snowball_android_emu';
@@ -48,6 +49,7 @@ const buildPreviewSrc = () => {
     try {
         const url = new URL(window.location.href);
         url.searchParams.delete('android');
+        url.searchParams.set(ANDROID_PREVIEW_PARAM, '1');
         url.hash = '';
         return url.toString();
     } catch {
