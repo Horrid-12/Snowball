@@ -264,7 +264,7 @@ router.post('/requests', validate(schemas.friendRequest), async (req, res, next)
         const db = getDb(req);
         const { userId } = req.validatedBody;
         const addresseeId = userId;
-        if (addresseeId === req.user.id) return res.status(400).json({ error: 'You cannot add yourself as a friend' });
+        if (Number(addresseeId) === Number(req.user.id)) return res.status(400).json({ error: 'You cannot add yourself as a friend' });
 
         // users table lookup uses serviceDb — RLS only allows reading own row
         const { data: targetUser, error: targetError } = await serviceDb

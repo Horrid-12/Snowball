@@ -647,39 +647,6 @@ export const HistoryModalSkeleton = () => (
     </div>
 );
 
-export const CalculatorModalSkeleton = () => (
-    <div
-        role="status"
-        aria-label="Loading calculator"
-        style={{
-            position: 'fixed',
-            bottom: '2rem',
-            right: '2rem',
-            width: '320px',
-            background: 'var(--bg-primary)',
-            borderRadius: '1rem',
-            border: '1px solid var(--border-color)',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)',
-            padding: '1.25rem',
-            zIndex: 1000,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.85rem'
-        }}
-    >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <SkeletonBox width="80px" height="16px" />
-            <SkeletonCircle size={20} />
-        </div>
-        <SkeletonBox width="100%" height="54px" borderRadius="0.5rem" />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.45rem' }}>
-            {Array.from({ length: 16 }).map((_, i) => (
-                <SkeletonBox key={i} width="100%" height="42px" borderRadius="0.5rem" />
-            ))}
-        </div>
-    </div>
-);
-
 export const ComposerModalSkeleton = () => (
     <>
         <div className="modal-scroll-lock" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1199 }} />
@@ -748,8 +715,6 @@ export const LoadingFallback = ({ variant = 'default', height = '120px' }) => {
             return <SettingsModalSkeleton />;
         case 'history-modal':
             return <HistoryModalSkeleton />;
-        case 'calculator-modal':
-            return <CalculatorModalSkeleton />;
         case 'composer-modal':
             return <ComposerModalSkeleton />;
         default:

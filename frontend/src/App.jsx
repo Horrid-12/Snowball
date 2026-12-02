@@ -7,7 +7,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
     BarChart3,
     Bell,
-    Calculator as CalculatorIcon,
     CalendarDays,
     ChevronDown,
     ChevronUp,
@@ -78,7 +77,6 @@ const loadDeepWorkTimer = () => import('./components/DeepWorkTimer.jsx');
 const loadNotes = () => import('./components/Notes.jsx');
 const loadSettingsModal = () => import('./components/SettingsModal.jsx');
 const loadHistoryVault = () => import('./components/HistoryVault.jsx');
-const loadCalculatorWidget = () => import('./components/CalculatorWidget.jsx');
 const loadTaskComposerPanel = () => import('./components/TaskComposerPanel.jsx');
 const loadFriendsPanel = () => import('./components/FriendsPanel.jsx');
 const loadCalendar = () => import('./components/Calendar.jsx');
@@ -93,7 +91,6 @@ const LAZY_CHUNK_LOADERS = [
     loadNotes,
     loadSettingsModal,
     loadHistoryVault,
-    loadCalculatorWidget,
     loadTaskComposerPanel,
     loadFriendsPanel,
     loadCalendar,
@@ -108,7 +105,6 @@ const DeepWorkTimer = React.lazy(loadDeepWorkTimer);
 const Notes = React.lazy(loadNotes);
 const SettingsModal = React.lazy(loadSettingsModal);
 const HistoryVault = React.lazy(loadHistoryVault);
-const CalculatorWidget = React.lazy(loadCalculatorWidget);
 const TaskComposerPanel = React.lazy(loadTaskComposerPanel);
 const FriendsPanel = React.lazy(loadFriendsPanel);
 const Calendar = React.lazy(loadCalendar);
@@ -235,7 +231,6 @@ function App() {
 
     const [showSettings, setShowSettings] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
-    const [showCalculator, setShowCalculator] = useState(false);
     const [showCalendar, setShowCalendar] = useState(false);
     const [showTaskComposer, setShowTaskComposer] = useState(false);
     const [showFriends, setShowFriends] = useState(false);
@@ -498,7 +493,7 @@ function App() {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, []);
 
-    // Escape closes the calendar (matches Settings/History/Calculator/TaskComposer)
+    // Escape closes the calendar (matches Settings/History/TaskComposer)
     useEffect(() => {
         if (!showCalendar) return;
         const handleEscape = (e) => {
@@ -1507,10 +1502,6 @@ function App() {
             setShowHistory(false);
             return true;
         }
-        if (showCalculator) {
-            setShowCalculator(false);
-            return true;
-        }
         if (showTaskComposer) {
             setShowTaskComposer(false);
             return true;
@@ -1524,7 +1515,7 @@ function App() {
             return true;
         }
         return false;
-    }, [showSettings, showHistory, showCalculator, showTaskComposer, showFriends, showCalendar]);
+    }, [showSettings, showHistory, showTaskComposer, showFriends, showCalendar]);
 
     const handleInAppBack = useCallback(() => {
         if (closeTransientUi()) {
@@ -1546,17 +1537,15 @@ function App() {
             ? 'settings'
             : showHistory
               ? 'history'
-              : showCalculator
-                ? 'calculator'
-                : showCalendar
-                  ? 'calendar'
-                  : showTaskComposer
-                    ? 'composer'
-                    : showFriends
-                      ? 'friends-panel'
-                      : isMobile
-                        ? activeTab
-                        : 'dashboard';
+              : showCalendar
+                ? 'calendar'
+                : showTaskComposer
+                  ? 'composer'
+                  : showFriends
+                    ? 'friends-panel'
+                    : isMobile
+                      ? activeTab
+                      : 'dashboard';
 
         if (!window.history.state?.snowballRoute) {
             window.history.replaceState({ snowballRoute: 'dashboard' }, '', window.location.pathname);
@@ -1571,7 +1560,6 @@ function App() {
         isNativeAndroid,
         showSettings,
         showHistory,
-        showCalculator,
         showCalendar,
         showTaskComposer,
         showFriends,
@@ -2358,19 +2346,6 @@ function App() {
                                     <CalendarDays size={isMobile ? 20 : 18} />
                                 </button>
                                 <button
-                                    onClick={() => setShowCalculator(true)}
-                                    className="header-icon-btn"
-                                    title="Calculator"
-                                    style={{
-                                        color: 'var(--text-primary)',
-                                        padding: isMobile ? '5px' : '0',
-                                        display: 'flex',
-                                        alignItems: 'center'
-                                    }}
-                                >
-                                    <CalculatorIcon size={isMobile ? 20 : 18} />
-                                </button>
-                                <button
                                     onClick={() => setShowFriends((prev) => !prev)}
                                     className="header-icon-btn"
                                     title="Friends"
@@ -2588,12 +2563,6 @@ function App() {
                     minHeight: '600px'
                 }}
             >
-                {showCalculator && user && !preloadingData && (
-                    <Suspense fallback={<LoadingFallback variant="calculator-modal" height="280px" />}>
-                        <CalculatorWidget onClose={() => setShowCalculator(false)} />
-                    </Suspense>
-                )}
-
                 {showTaskComposer && user && !preloadingData && (
                     <Suspense fallback={<LoadingFallback variant="composer-modal" height="260px" />}>
                         <TaskComposerPanel

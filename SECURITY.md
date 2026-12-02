@@ -32,7 +32,6 @@ Snowball enforces strict security invariants across both frontend clients and ba
 4. **Cross-Site Scripting (XSS) & Code Execution Protections**:
 
    - Dynamic user content and rich-text note previews are sanitized using `DOMPurify` before DOM injection.
-   - Expression evaluation (e.g. Calculator widgets) uses safe recursive-descent parsing without `eval()` or dynamic `Function()` constructors.
 5. **Desktop & Mobile Sandbox Guarantees**:
 
    - Desktop builds (Tauri) restrict IPC commands and file capabilities to specific user directories with strict capability scoping in `tauri.conf.json`.

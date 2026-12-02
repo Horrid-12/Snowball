@@ -147,7 +147,10 @@ export const schemas = {
         content: z.string().max(1000000, 'Content must be at most 1000000 characters').optional().default('')
     }),
     friendRequest: z.object({
-        userId: z.string().trim().min(1, 'Friend user id is required').max(20)
+        userId: z.union([
+            z.number().int().positive('Invalid userId'),
+            z.string().trim().regex(/^\d+$/, 'Invalid userId').transform(Number)
+        ]).refine((n) => Number.isSafeInteger(n) && n > 0 && n <= 2147483647, 'Invalid userId')
     }),
     friendMessage: z.object({
         body: z.string().trim().min(1, 'Message cannot be empty').max(1000, 'Message is too long')
