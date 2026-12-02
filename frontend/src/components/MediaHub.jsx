@@ -31,7 +31,7 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
 
     // Spotify State
     const [spotifyData, setSpotifyData] = useState(null);
-    const [spotifyConnected, setSpotifyConnected] = useState(false);
+    const [spotifyConnected, setSpotifyConnected] = useState(() => getCachedSpotifyStatus());
 
     const canShowSpotify = Boolean(showSpotifyTab && spotifyConnected);
     const canShowYoutube = Boolean(showYoutubeTab);
@@ -59,7 +59,6 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
     const [currentLyricIndex, setCurrentLyricIndex] = useState(-1);
     const lyricsContainerRef = useRef(null);
     const [spotifySearching, setSpotifySearching] = useState(false);
-    const [hasAttemptedPlaylists, setHasAttemptedPlaylists] = useState(false);
     const [spotifyCredentialSource, setSpotifyCredentialSource] = useState('shared');
     const [spotifyStatusError, setSpotifyStatusError] = useState('');
     
@@ -108,6 +107,7 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
     // Spotify Polling
     const pollInterval = useRef(null);
     const pollTimeouts = useRef([]);
+    const lastPlaylistAttemptRef = useRef(0);
 
     const clearTimeouts = () => {
         pollTimeouts.current.forEach(clearTimeout);
@@ -126,6 +126,14 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                     setIsSyncPaused(true);
                     setIsRateLimited(true);
                     setMessage({ type: 'error', text: `Spotify rate limit is high (${retryAfter}s). Sync paused to protect your account.` });
+                    // Always resume: pausing without a resume timer left the player
+                    // stuck on "Spotify Stopped" until the component remounted.
+                    pollTimeouts.current.push(
+                        setTimeout(() => {
+                            setIsSyncPaused(false);
+                            setIsRateLimited(false);
+                        }, (retryAfter + 5) * 1000)
+                    );
                 } else {
                     setIsRateLimited(false);
                     setRetryInterval(retryAfter * 1000 + 1000);
@@ -146,11 +154,17 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                 }
                 setRetryInterval(3000); // Super snappy polling (3s) when active 🚀
 
-                // Consolidated playlist fetch logic
-                if (!hasAttemptedPlaylists && playlists.length === 0) {
-                    setHasAttemptedPlaylists(true);
+                // Playlists: retry at most once a minute until one succeeds. The
+                // old one-shot flag left the dropdown on "None found" forever
+                // after a single 429/403.
+                if (playlists.length === 0 && Date.now() - lastPlaylistAttemptRef.current > 60000) {
+                    lastPlaylistAttemptRef.current = Date.now();
                     apiFetch('/api/spotify/playlists')
-                        .then(async r => { if (r.ok) setPlaylists(await r.json()); })
+                        .then(async r => {
+                            if (!r.ok) return;
+                            const data = await r.json();
+                            if (Array.isArray(data)) setPlaylists(data);
+                        })
                         .catch(() => {});
                 }
 
@@ -159,6 +173,20 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                 if (stillConnected === false) {
                     setSpotifyConnected(false);
                     setSpotifyData(null);
+                    setMessage(prev =>
+                        prev?.text === 'Spotify is not connected. Reconnect it in Preferences.'
+                            ? prev
+                            : { type: 'error', text: 'Spotify is not connected. Reconnect it in Preferences.' }
+                    );
+                } else {
+                    setMessage(prev =>
+                        prev?.text === 'Spotify token expired and could not be refreshed. Reconnect Spotify in Preferences.'
+                            ? prev
+                            : {
+                                  type: 'error',
+                                  text: 'Spotify token expired and could not be refreshed. Reconnect Spotify in Preferences.'
+                              }
+                    );
                 }
                 setIsRateLimited(false);
                 // No need to show persistent error for 401, it just means not connected
@@ -169,10 +197,9 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                     console.error('Spotify API error:', errData);
                     // Only show persistent error if it's serious (like 403 Forbidden)
                     if (response.status === 403) {
-                        setMessage({
-                            type: 'error',
-                            text: 'Spotify access is limited on the shared app right now. Self-hosted users can swap in their own Spotify app credentials.',
-                        });
+                        const text =
+                            'Spotify access is limited on the shared app right now. Self-hosted users can swap in their own Spotify app credentials.';
+                        setMessage(prev => (prev?.text === text ? prev : { type: 'error', text }));
                     }
                 }
             }
@@ -181,7 +208,7 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
         } finally {
             setSpotifyLoading(false);
         }
-    }, [hasAttemptedPlaylists, playlists.length, refreshSpotifyStatus]);
+    }, [playlists.length, refreshSpotifyStatus]);
 
     useEffect(() => {
         const handleStatusChanged = (e) => {
@@ -396,6 +423,26 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
         }
     };
 
+    const describeSpotifyFailure = async (res) => {
+        const data = await res.json().catch(() => ({}));
+        const raw = data?.error;
+        const detail = typeof raw === 'string' ? raw : raw?.message || data?.detail || '';
+        if (res.status === 404) return 'No active Spotify device. Open Spotify, start a track, then try again.';
+        if (res.status === 401) return 'Spotify is not connected. Reconnect it in Preferences.';
+        if (res.status === 403) return 'Spotify refused that command. Playback control needs Premium, or this device is restricted.';
+        if (res.status === 429) return 'Spotify is rate limiting playback. Try again in a moment.';
+        return detail ? `Spotify: ${detail}` : `Spotify request failed (${res.status}).`;
+    };
+
+    // Playback errors used to be swallowed, so a failed control looked like the
+    // player doing nothing at all.
+    const showSpotifyFailure = async (res) => {
+        const text = await describeSpotifyFailure(res);
+        setMessage({ type: 'error', text });
+        pollTimeouts.current.push(setTimeout(() => setMessage(null), 8000));
+        return text;
+    };
+
     const handleSpotifyControl = async (action, method = 'PUT', params = '') => {
         try {
             const res = await apiFetch(`/api/spotify/${action}${params}`, { method });
@@ -403,12 +450,13 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                 if (action === 'play') setSpotifyData(prev => ({ ...prev, is_playing: true }));
                 if (action === 'pause') setSpotifyData(prev => ({ ...prev, is_playing: false }));
                 pollTimeouts.current.push(setTimeout(fetchSpotify, 300));
-            } else if (res.status === 404 && action === 'play') {
-                // No active device? Launch the app!
-                launchSpotifyApp();
+            } else {
+                await showSpotifyFailure(res);
+                if (res.status === 404) launchSpotifyApp();
             }
         } catch (err) {
             console.error(`Failed to ${action}`, err);
+            setMessage({ type: 'error', text: `Could not reach Spotify to ${action}.` });
         }
     };
 
@@ -421,10 +469,16 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
             const res = await apiFetch(`/api/spotify/search?q=${encodeURIComponent(spotifyQuery)}`);
             if (res.ok) {
                 const data = await res.json();
-                setSpotifyResults(data);
+                setSpotifyResults(Array.isArray(data) ? data : []);
+                if (!Array.isArray(data) || data.length === 0) {
+                    setMessage({ type: 'error', text: 'No Spotify tracks matched that search.' });
+                }
+            } else {
+                await showSpotifyFailure(res);
             }
         } catch (err) {
             console.error('Spotify search error:', err);
+            setMessage({ type: 'error', text: 'Spotify search failed. Check your connection.' });
         } finally {
             setSpotifySearching(false);
         }
@@ -433,18 +487,24 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
     const playSpotifyTrack = async (uri) => {
         try {
             // Spotify play API can take a context_uri or uris array
-            await apiFetch('/api/spotify/play', {
+            const res = await apiFetch('/api/spotify/play', {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ uris: [uri] })
             });
+            if (!res.ok) {
+                await showSpotifyFailure(res);
+                if (res.status === 404) launchSpotifyApp();
+                return;
+            }
             setSpotifyResults([]);
             setSpotifyQuery('');
             pollTimeouts.current.push(setTimeout(fetchSpotify, 300));
         } catch (err) {
             console.error('Failed to play track', err);
+            setMessage({ type: 'error', text: 'Could not start that track.' });
         }
     };
     
@@ -467,6 +527,21 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
     };
 
     const renderSpotify = () => {
+        const messageBanner = message ? (
+            <div style={{
+                fontSize: '0.7rem',
+                padding: '0.4rem',
+                borderRadius: '0.4rem',
+                backgroundColor: message.type === 'success' ? 'rgba(var(--accent-rgb), 0.1)' : 'rgba(220, 38, 38, 0.1)',
+                color: message.type === 'success' ? 'var(--accent-color)' : '#ef4444',
+                border: `1px solid ${message.type === 'success' ? 'var(--accent-color)' : 'rgba(220, 38, 38, 0.2)'}`,
+                opacity: 0.9,
+                marginBottom: '1rem'
+            }}>
+                {message.text}
+            </div>
+        ) : null;
+
         if (isCheckingStatus || (spotifyLoading && !spotifyData)) {
             return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0.25rem 0' }}>
@@ -523,20 +598,7 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                             {spotifyStatusError}
                         </div>
                     )}
-                    {message && (
-                        <div style={{
-                            fontSize: '0.7rem',
-                            padding: '0.4rem',
-                            borderRadius: '0.4rem',
-                            marginBottom: '1rem',
-                            backgroundColor: message.type === 'success' ? 'rgba(var(--accent-rgb), 0.1)' : 'rgba(220, 38, 38, 0.1)',
-                            color: message.type === 'success' ? 'var(--accent-color)' : '#ef4444',
-                            border: `1px solid ${message.type === 'success' ? 'var(--accent-color)' : 'rgba(220, 38, 38, 0.2)'}`,
-                            opacity: 0.8
-                        }}>
-                            {message.text}
-                        </div>
-                    )}
+                    {messageBanner}
                     <button
                         onClick={() => {
                             apiFetch('/api/spotify/auth')
@@ -555,20 +617,27 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
 
         return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {messageBanner}
                 {/* Spotify Search Bar */}
                 <form onSubmit={handleSpotifySearch} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
                     <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
                         <select 
                             value={selectedPlaylist} 
-                            onChange={(e) => {
-                                setSelectedPlaylist(e.target.value);
-                                if (e.target.value) {
-                                    apiFetch('/api/spotify/play', {
-                                        method: 'PUT',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ context_uri: e.target.value })
-                                    }).then(() => { pollTimeouts.current.push(setTimeout(fetchSpotify, 1000)); });
+                            onChange={async (e) => {
+                                const value = e.target.value;
+                                setSelectedPlaylist(value);
+                                if (!value) return;
+                                const res = await apiFetch('/api/spotify/play', {
+                                    method: 'PUT',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ context_uri: value })
+                                });
+                                if (!res.ok) {
+                                    await showSpotifyFailure(res);
+                                    if (res.status === 404) launchSpotifyApp();
+                                    return;
                                 }
+                                pollTimeouts.current.push(setTimeout(fetchSpotify, 1000));
                             }}
                             style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)', borderRadius: '0.5rem', padding: '0.4rem', fontSize: '0.75rem', minWidth: '80px', maxWidth: '120px', textOverflow: 'ellipsis' }}
                         >
