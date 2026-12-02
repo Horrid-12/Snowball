@@ -2765,19 +2765,17 @@ function App() {
                                     </div>
                                 )}
 
-                                {activeTab === 'timer' && (
-                                    <div style={{ position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', width: '100%' }}>
-                                        <ViewStickers />
-                                        <ErrorBoundary>
-                                            <Suspense fallback={<LoadingFallback variant="timer" />}>
-                                                <DeepWorkTimer
-                                                    tasks={tasks}
-                                                    resetOffsetHours={user?.reset_offset_hours ?? 0}
-                                                />
-                                            </Suspense>
-                                        </ErrorBoundary>
-                                    </div>
-                                )}
+                                <div style={{ position: 'relative', isolation: 'isolate', display: activeTab === 'timer' ? 'flex' : 'none', flexDirection: 'column', width: '100%' }}>
+                                    {activeTab === 'timer' && <ViewStickers />}
+                                    <ErrorBoundary>
+                                        <Suspense fallback={<LoadingFallback variant="timer" />}>
+                                            <DeepWorkTimer
+                                                tasks={tasks}
+                                                resetOffsetHours={user?.reset_offset_hours ?? 0}
+                                            />
+                                        </Suspense>
+                                    </ErrorBoundary>
+                                </div>
 
                                 {activeTab === 'habits' && (
                                     <div style={{ position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', width: '100%' }}>

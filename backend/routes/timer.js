@@ -103,12 +103,12 @@ router.get('/state', requireAuth, async (req, res, next) => {
             // Column not migrated yet or no user row: report "no state" instead of
             // failing every poll — the client then simply has nothing to adopt.
             if (error.code === '42703' || error.code === 'PGRST116') {
-                return res.json({ study_timer_state: null });
+                return res.json({ study_timer_state: null, serverNow: new Date().toISOString() });
             }
             throw error;
         }
 
-        res.json({ study_timer_state: data?.study_timer_state ?? null });
+        res.json({ study_timer_state: data?.study_timer_state ?? null, serverNow: new Date().toISOString() });
     } catch (err) {
         next(err);
     }

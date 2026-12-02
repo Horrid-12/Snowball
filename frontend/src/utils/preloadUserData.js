@@ -1,12 +1,14 @@
 import { db, getPendingNoteDeleteIds, getPendingNoteUpdateIds } from '../db/db';
 import { apiFetch } from './apiClient.js';
 import { checkSpotifyStatus } from './spotifyStatus.js';
+import { mergeStudySessions } from './studySessions.js';
 import { saveTagColors } from './tagColors.js';
 
 const TIMER_SESSIONS_KEY = 'snowball_study_timer_sessions';
 const TIMER_ACTIVE_KEY = 'snowball_study_timer_active';
 const TIMER_CONTROLS_KEY = 'snowball_study_timer_controls';
 const TIMER_STOPPED_IDS_KEY = 'snowball_study_timer_stopped_ids';
+const TIMER_UNCOMMITTED_IDS_KEY = 'snowball_study_timer_uncommitted_ids';
 const TIMER_CUSTOM_SUBJECTS_KEY = 'snowball_study_custom_subjects';
 const ACTIVE_NOTE_KEY = 'snowball_active_note_id';
 
@@ -14,12 +16,13 @@ const MAX_CONCURRENT_TIMERS = 3;
 const MAX_STOPPED_IDS = 500;
 const MAX_ACTIVE_SESSION_AGE_MS = 48 * 60 * 60 * 1000;
 
-const normalizeTimerSessions = (value) =>
-    Array.isArray(value)
-        ? value
-              .filter((session) => session?.id && session?.subject && session?.startedAt && session?.endedAt)
-              .slice(-500)
-        : [];
+const safeJson = (value, fallback) => {
+    try {
+        return value ? JSON.parse(value) : fallback;
+    } catch {
+        return fallback;
+    }
+};
 
 const normalizeActiveTimerSessions = (value, stoppedSet = new Set()) => {
     const list = Array.isArray(value) ? value : value?.subject && value?.startedAt ? [value] : [];
@@ -54,12 +57,17 @@ const normalizeTimerControls = (value) => {
         const targetMs = Number(control.targetMs);
         const accumulatedMs = Number(control.accumulatedMs);
         const resumedAt = new Date(control.resumedAt).getTime();
-        result[id] = {
+        const updatedAt = control.updatedAt ? new Date(control.updatedAt).getTime() : NaN;
+        const entry = {
             targetMs: Number.isFinite(targetMs) && targetMs > 0 ? targetMs : null,
             accumulatedMs: Number.isFinite(accumulatedMs) && accumulatedMs >= 0 ? accumulatedMs : 0,
             resumedAt: Number.isFinite(resumedAt) ? new Date(resumedAt).toISOString() : null,
             paused: Boolean(control.paused)
         };
+        if (Number.isFinite(updatedAt)) {
+            entry.updatedAt = new Date(updatedAt).toISOString();
+        }
+        result[id] = entry;
     });
     return result;
 };
@@ -175,7 +183,9 @@ const preloadTimer = async ({ authUser }) => {
 
     if (sessionsRes?.ok) {
         const rawSessions = await sessionsRes.json();
-        const normalizedSessions = normalizeTimerSessions(rawSessions);
+        const pendingCreates = await db.outbox.where('type').equals('study_session_create').count().catch(() => 0);
+        const localSessions = pendingCreates > 0 ? safeJson(localStorage.getItem(TIMER_SESSIONS_KEY), []) : [];
+        const normalizedSessions = mergeStudySessions(localSessions, rawSessions);
         localStorage.setItem(TIMER_SESSIONS_KEY, JSON.stringify(normalizedSessions));
     }
 
@@ -186,27 +196,49 @@ const preloadTimer = async ({ authUser }) => {
     }
 
     if (remoteState) {
-        const stoppedIds = Array.isArray(remoteState.stoppedIds)
-            ? remoteState.stoppedIds.filter(Boolean).slice(-MAX_STOPPED_IDS)
-            : [];
+        const localStopped = safeJson(localStorage.getItem(TIMER_STOPPED_IDS_KEY), []);
+        const remoteStopped = Array.isArray(remoteState.stoppedIds) ? remoteState.stoppedIds : [];
+        const stoppedIds = [...new Set([...remoteStopped, ...(Array.isArray(localStopped) ? localStopped : [])].filter(Boolean))]
+            .slice(0, MAX_STOPPED_IDS);
         localStorage.setItem(TIMER_STOPPED_IDS_KEY, JSON.stringify(stoppedIds));
+        const stoppedSet = new Set(stoppedIds);
 
-        const activeSessions = normalizeActiveTimerSessions(
+        const remoteActive = normalizeActiveTimerSessions(
             remoteState.activeSessions || (remoteState.activeSession ? [remoteState.activeSession] : []),
-            new Set(stoppedIds)
+            stoppedSet
         );
+        const uncommittedIds = new Set(
+            (Array.isArray(safeJson(localStorage.getItem(TIMER_UNCOMMITTED_IDS_KEY), []))
+                ? safeJson(localStorage.getItem(TIMER_UNCOMMITTED_IDS_KEY), [])
+                : []
+            ).filter(Boolean)
+        );
+        const remoteIds = new Set(remoteActive.map((s) => s.id));
+        const localActive = normalizeActiveTimerSessions(safeJson(localStorage.getItem(TIMER_ACTIVE_KEY), []), stoppedSet);
+        const unseenLocal = localActive.filter((s) => !remoteIds.has(s.id) && uncommittedIds.has(s.id));
+        const activeSessions = [...unseenLocal, ...remoteActive].slice(0, MAX_CONCURRENT_TIMERS);
+
         if (activeSessions.length > 0) {
             localStorage.setItem(TIMER_ACTIVE_KEY, JSON.stringify(activeSessions));
         } else {
             localStorage.removeItem(TIMER_ACTIVE_KEY);
         }
 
-        const customSubjects = Array.isArray(remoteState.customSubjects)
+        const localCustom = safeJson(localStorage.getItem(TIMER_CUSTOM_SUBJECTS_KEY), []);
+        const remoteCustom = Array.isArray(remoteState.customSubjects)
             ? remoteState.customSubjects.filter((s) => typeof s === 'string')
             : [];
+        const customSubjects = [...new Set([...(Array.isArray(localCustom) ? localCustom : []), ...remoteCustom].filter(Boolean))];
         localStorage.setItem(TIMER_CUSTOM_SUBJECTS_KEY, JSON.stringify(customSubjects));
 
-        const timerControls = normalizeTimerControls(remoteState.timerControls);
+        const localControls = normalizeTimerControls(safeJson(localStorage.getItem(TIMER_CONTROLS_KEY), {}));
+        const remoteControls = normalizeTimerControls(remoteState.timerControls);
+        const activeIdSet = new Set(activeSessions.map((s) => s.id));
+        const timerControls = {};
+        activeIdSet.forEach((id) => {
+            if (remoteControls[id]) timerControls[id] = remoteControls[id];
+            else if (localControls[id]) timerControls[id] = localControls[id];
+        });
         localStorage.setItem(TIMER_CONTROLS_KEY, JSON.stringify(timerControls));
     }
 

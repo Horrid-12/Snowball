@@ -3,7 +3,8 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { BookOpen, ChevronDown, ChevronUp, Clock, Edit3, Pause, Play, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../utils/apiClient.js';
-import { queueMutation } from '../db/db';
+import { mergeStudySessions } from '../utils/studySessions.js';
+import { db, queueMutation } from '../db/db';
 import { islandActivityService } from '../services/IslandActivityService.js';
 import { getTagColor, loadTagColors, parseTags } from '../utils/tagColors.js';
 import { nativeConfirm } from '../utils/confirm.js';
@@ -12,6 +13,7 @@ const SESSIONS_KEY = 'snowball_study_timer_sessions';
 const ACTIVE_KEY = 'snowball_study_timer_active';
 const CONTROLS_KEY = 'snowball_study_timer_controls';
 const TARGET_KEY = 'snowball_study_timer_target_minutes';
+const SERVER_SKEW_KEY = 'snowball_server_clock_skew_ms';
 let islandActionOwner = false;
 const STOPPED_IDS_KEY = 'snowball_study_timer_stopped_ids';
 const UNCOMMITTED_KEY = 'snowball_study_timer_uncommitted_ids';
@@ -20,6 +22,15 @@ const CUSTOM_SUBJECTS_KEY = 'snowball_study_custom_subjects';
 const MAX_CONCURRENT_TIMERS = 3;
 const MAX_STOPPED_IDS = 500;
 const MAX_ACTIVE_SESSION_AGE_MS = 48 * 60 * 60 * 1000;
+
+const readSavedServerSkew = () => {
+    try {
+        const raw = Number(localStorage.getItem(SERVER_SKEW_KEY));
+        return Number.isFinite(raw) ? raw : 0;
+    } catch (_e) {
+        return 0;
+    }
+};
 
 const getUncommittedIds = () => {
     const saved = safeJson(localStorage.getItem(UNCOMMITTED_KEY), []);
@@ -52,11 +63,7 @@ const clearAllUncommittedSessions = () => {
 
 const stableStringify = (value) => JSON.stringify(value || null);
 
-const normalizeSessions = (value) => (
-    Array.isArray(value)
-        ? value.filter((session) => session?.id && session?.subject && session?.startedAt && session?.endedAt).slice(-500)
-        : []
-);
+const normalizeSessions = (value) => mergeStudySessions(value, []);
 
 const getActiveSessionId = (s) => (
     s?.id || (s?.startedAt && s?.subject ? `active_${new Date(s.startedAt).getTime() || 0}_${String(s.subject).trim()}` : null)
@@ -83,25 +90,6 @@ const normalizeActiveSessions = (value) => {
         }));
 };
 
-const mergeSessions = (localSessions = [], remoteSessions = []) => {
-    // Primary dedup: by startedAt (matches DB unique constraint on (user_id, started_at)).
-    // When two sessions share the same startedAt (e.g. one stopped on Android at T1,
-    // then the browser resurrects the active timer and stops it at T2), keep the one
-    // with the later endedAt — it represents the fuller session span.
-    const byStart = new Map();
-    [...localSessions, ...remoteSessions].forEach((session) => {
-        if (!session?.startedAt || !session?.endedAt) return;
-        const startKey = session.startedAt;
-        const existing = byStart.get(startKey);
-        if (!existing || new Date(session.endedAt).getTime() > new Date(existing.endedAt).getTime()) {
-            byStart.set(startKey, session);
-        }
-    });
-    return [...byStart.values()]
-        .sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime())
-        .slice(-500);
-};
-
 // Timers this device has ended. Stored ids (not a timestamp) because several
 // timers can run at once: stopping one must not drop the others. The list is
 // kept so a stop survives killing the app before the server hears about it, and
@@ -115,7 +103,7 @@ const markStoppedSessions = (sessionIds = []) => {
     const ids = sessionIds.filter(Boolean);
     if (ids.length === 0) return;
     try {
-        const next = [...new Set([...ids, ...getStoppedIds()])].slice(-MAX_STOPPED_IDS);
+        const next = [...new Set([...ids, ...getStoppedIds()])].slice(0, MAX_STOPPED_IDS);
         localStorage.setItem(STOPPED_IDS_KEY, JSON.stringify(next));
     } catch (_e) { /* ignore */ }
 };
@@ -154,7 +142,7 @@ const chooseActiveSessions = (localActive, remoteActive, remoteHasState) => {
         (uncommitted.has(s.id) || uncommitted.has(getActiveSessionId(s)))
     ));
     return unseenLocal.length > 0
-        ? [...remote, ...unseenLocal].slice(0, MAX_CONCURRENT_TIMERS)
+        ? [...unseenLocal, ...remote].slice(0, MAX_CONCURRENT_TIMERS)
         : remote;
 };
 
@@ -166,12 +154,17 @@ const normalizeControls = (value) => {
         const targetMs = Number(control.targetMs);
         const accumulatedMs = Number(control.accumulatedMs);
         const resumedAt = new Date(control.resumedAt).getTime();
-        result[id] = {
+        const updatedAt = control.updatedAt ? new Date(control.updatedAt).getTime() : NaN;
+        const entry = {
             targetMs: Number.isFinite(targetMs) && targetMs > 0 ? targetMs : null,
             accumulatedMs: Number.isFinite(accumulatedMs) && accumulatedMs >= 0 ? accumulatedMs : 0,
             resumedAt: Number.isFinite(resumedAt) ? new Date(resumedAt).toISOString() : null,
             paused: Boolean(control.paused)
         };
+        if (Number.isFinite(updatedAt)) {
+            entry.updatedAt = new Date(updatedAt).toISOString();
+        }
+        result[id] = entry;
     });
     return result;
 };
@@ -508,6 +501,8 @@ const AddSessionForm = ({ subjects, onAdd, onCancel }) => {
 
 const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     const [now, setNow] = useState(Date.now());
+    const serverSkewRef = useRef(readSavedServerSkew());
+    const hasCalibratedSkewRef = useRef(false);
     const hasLoadedRemoteRef = useRef(false);
     const syncTimerRef = useRef(null);
     const syncReqSeqRef = useRef(0);
@@ -522,6 +517,8 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     const pushedIntentRef = useRef(0);
     const lastPublishRef = useRef(0);
     const resetAtRef = useRef(null);
+    const lastSessionsFetchRef = useRef(0);
+    const inFlightSessionMutationRef = useRef(0);
     const [intentSeq, setIntentSeq] = useState(0);
     const [tagColors, setTagColors] = useState(() => loadTagColors());
     const [isExpanded, setIsExpanded] = useState(() => {
@@ -530,7 +527,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     });
     const [sessions, setSessions] = useState(() => {
         const saved = safeJson(localStorage.getItem(SESSIONS_KEY), []);
-        return Array.isArray(saved) ? saved : [];
+        return normalizeSessions(saved);
     });
     const [activeSessions, setActiveSessions] = useState(() => {
         const saved = safeJson(localStorage.getItem(ACTIVE_KEY), null);
@@ -646,6 +643,28 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         return () => { mountedRef.current = false; };
     }, []);
 
+    const toServerTimeMs = useCallback((localMs = Date.now()) => localMs + serverSkewRef.current, []);
+
+    const updateServerClockSkew = useCallback((serverNowIso, reqStartedAt, reqFinishedAt) => {
+        if (!serverNowIso) return;
+        const serverMs = new Date(serverNowIso).getTime();
+        if (!Number.isFinite(serverMs)) return;
+        const rtt = Math.max(0, reqFinishedAt - reqStartedAt);
+        if (rtt > 10000) return;
+        const sampleSkew = serverMs - (reqStartedAt + rtt / 2);
+        if (hasCalibratedSkewRef.current && Math.abs(sampleSkew - serverSkewRef.current) < 1500) {
+            return;
+        }
+        hasCalibratedSkewRef.current = true;
+        serverSkewRef.current = sampleSkew;
+        try {
+            localStorage.setItem(SERVER_SKEW_KEY, String(Math.round(sampleSkew)));
+        } catch (_e) { /* ignore */ }
+        if (mountedRef.current) {
+            setNow(Date.now());
+        }
+    }, []);
+
     // Every local decision (start, stop, reset, new subject, day split) bumps the
     // intent counter. Only a bumped intent is ever pushed: adopting a snapshot from
     // another device must never be echoed back, otherwise two open devices keep
@@ -654,6 +673,53 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         intentRef.current += 1;
         lastLocalChangeRef.current = Date.now();
         setIntentSeq(intentRef.current);
+    }, []);
+
+    const reconcileRemoteSessions = useCallback(async (remoteSessions) => {
+        if (!remoteSessions || !mountedRef.current) return;
+        if (inFlightSessionMutationRef.current > 0) {
+            setSessions((current) => mergeStudySessions(current, remoteSessions));
+            return;
+        }
+        try {
+            const pending = await db.outbox
+                .where('type')
+                .anyOf(['study_session_create', 'timer_session_delete', 'timer_sessions_delete'])
+                .toArray();
+            if (!mountedRef.current || inFlightSessionMutationRef.current > 0) return;
+
+            if (pending.length === 0) {
+                const next = mergeStudySessions([], remoteSessions);
+                setSessions((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
+                return;
+            }
+
+            if (pending.some((m) => m.type === 'timer_sessions_delete')) {
+                return;
+            }
+
+            const pendingCreateStarts = new Set(
+                pending
+                    .filter((m) => m.type === 'study_session_create' && m.body?.started_at)
+                    .map((m) => new Date(m.body.started_at).getTime())
+                    .filter(Number.isFinite)
+            );
+            const pendingDeleteIds = new Set(
+                pending
+                    .filter((m) => m.type === 'timer_session_delete' && m.url)
+                    .map((m) => m.url.split('/').pop())
+                    .filter(Boolean)
+            );
+
+            setSessions((current) => {
+                const pendingLocal = current.filter((s) => pendingCreateStarts.has(new Date(s.startedAt).getTime()));
+                const merged = mergeStudySessions(pendingLocal, remoteSessions)
+                    .filter((s) => !pendingDeleteIds.has(s.id));
+                return JSON.stringify(current) === JSON.stringify(merged) ? current : merged;
+            });
+        } catch (_err) {
+            setSessions((current) => mergeStudySessions(current, remoteSessions));
+        }
     }, []);
 
     const applyRemoteTimerState = useCallback((remoteState, remoteSessions = null) => {
@@ -670,7 +736,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         const remoteHasState = remoteState != null;
 
         if (remoteSessions) {
-            setSessions(remoteSessions);
+            reconcileRemoteSessions(remoteSessions);
         }
 
         if (remoteState?.resetAt) {
@@ -703,10 +769,25 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         }
 
         const remoteControls = normalizeControls(remoteState?.timerControls);
-        const mergedControls = Object.keys(remoteControls).length > 0
-            ? { ...timerControlsRef.current, ...remoteControls }
-            : timerControlsRef.current;
-        if (JSON.stringify(normalizeControls(timerControlsRef.current)) !== JSON.stringify(mergedControls)) {
+        const currentControls = normalizeControls(timerControlsRef.current);
+        const activeKeySet = new Set(nextActive.flatMap((s) => [s.id, getActiveSessionId(s)].filter(Boolean)));
+        const mergedControls = {};
+        activeKeySet.forEach((id) => {
+            const rem = remoteControls[id];
+            const cur = currentControls[id];
+            if (rem && cur) {
+                const remTs = rem.updatedAt ? new Date(rem.updatedAt).getTime() : NaN;
+                const curTs = cur.updatedAt ? new Date(cur.updatedAt).getTime() : NaN;
+                if (Number.isFinite(remTs) && Number.isFinite(curTs)) {
+                    mergedControls[id] = remTs >= curTs ? rem : cur;
+                } else {
+                    mergedControls[id] = rem;
+                }
+            } else if (rem || cur) {
+                mergedControls[id] = rem || cur;
+            }
+        });
+        if (JSON.stringify(currentControls) !== JSON.stringify(mergedControls)) {
             timerControlsRef.current = mergedControls;
             setTimerControls(mergedControls);
         }
@@ -715,15 +796,15 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         if (remoteHasState) {
             lastSyncedStateRef.current = serializeTimerState(nextActive, mergedCustom, mergedControls);
         }
-    }, []);
+    }, [reconcileRemoteSessions]);
 
     // Republishes this device's view when it still differs from the server, with
     // a short cooldown so a disagreement can never turn into a request loop.
-    const republishIfDiverged = useCallback(() => {
+    const republishIfDiverged = useCallback(({ bypassCooldown = false } = {}) => {
         // Only republish if this device has an unpushed local decision
         if (intentRef.current === pushedIntentRef.current) return;
         const now = Date.now();
-        if (now - lastPublishRef.current < 3000) return;
+        if (!bypassCooldown && now - lastPublishRef.current < 3000) return;
         const serialized = serializeTimerState(activeSessionsRef.current, customSubjectsRef.current, timerControlsRef.current);
         if (serialized === lastSyncedStateRef.current) return;
         lastPublishRef.current = now;
@@ -735,16 +816,20 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         let applied = false;
         try {
             if (includeSessions) {
+                const reqStartedAt = Date.now();
                 const [profileRes, sessionsRes] = await Promise.all([
                     apiFetch('/api/auth/me'),
                     apiFetch('/api/timer/sessions')
                 ]);
+                const reqFinishedAt = Date.now();
                 if (!profileRes.ok) throw new Error(`HTTP ${profileRes.status}`);
                 const profile = await profileRes.json();
+                updateServerClockSkew(profile?.serverNow, reqStartedAt, reqFinishedAt);
 
                 let remoteSessions = null;
                 if (sessionsRes.ok) {
                     remoteSessions = normalizeSessions(await sessionsRes.json());
+                    lastSessionsFetchRef.current = Date.now();
                 } else {
                     // Keep local sessions when the fetch fails — replacing with
                     // [] would wipe locally recorded history.
@@ -757,26 +842,47 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                 applyRemoteTimerState(profile?.study_timer_state ?? null, remoteSessions);
                 applied = true;
             } else {
+                const reqStartedAt = Date.now();
                 const stateRes = await apiFetch('/api/timer/state');
+                const reqFinishedAt = Date.now();
                 if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
                 const payload = await stateRes.json();
+                updateServerClockSkew(payload?.serverNow, reqStartedAt, reqFinishedAt);
 
                 if (lastLocalChangeRef.current > requestedAt) return false;
+                const prevActiveIds = activeSessionsRef.current.map((s) => getActiveSessionId(s)).filter(Boolean);
                 applyRemoteTimerState(payload?.study_timer_state ?? null);
                 applied = true;
+
+                // If an active timer was stopped elsewhere (or our cached completed list is stale),
+                // fetch /api/timer/sessions right away so Today totals converge immediately.
+                const nextActiveIds = new Set(activeSessionsRef.current.map((s) => getActiveSessionId(s)).filter(Boolean));
+                const stoppedRemotely = prevActiveIds.some((id) => !nextActiveIds.has(id));
+                const staleSessions = document.visibilityState === 'visible' && Date.now() - lastSessionsFetchRef.current >= 30000;
+                if (stoppedRemotely || staleSessions) {
+                    const sessionsRes = await apiFetch('/api/timer/sessions');
+                    if (sessionsRes.ok && lastLocalChangeRef.current <= requestedAt) {
+                        const remoteSessions = normalizeSessions(await sessionsRes.json());
+                        lastSessionsFetchRef.current = Date.now();
+                        await reconcileRemoteSessions(remoteSessions);
+                    }
+                }
             }
         } catch (error) {
             console.warn('Failed to sync study timer state', error);
         } finally {
             if (mountedRef.current) {
+                const isInitialLoad = !hasLoadedRemoteRef.current;
                 hasLoadedRemoteRef.current = true;
-                // The server disagrees with what this device knows (a stop it has
-                // not accepted, a timer started while offline): say it again.
-                if (applied) republishIfDiverged();
+                // Push any local changes made before initial load completed, or
+                // republish if this device's unpushed intent still diverges.
+                if (applied || isInitialLoad || intentRef.current !== pushedIntentRef.current) {
+                    republishIfDiverged({ bypassCooldown: isInitialLoad || !applied });
+                }
             }
         }
         return applied;
-    }, [applyRemoteTimerState, republishIfDiverged]);
+    }, [applyRemoteTimerState, reconcileRemoteSessions, republishIfDiverged, updateServerClockSkew]);
 
     useEffect(() => {
         pullTimerState({ includeSessions: true });
@@ -814,13 +920,15 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             pushInFlightRef.current = true;
             // Stamp at send time so a delayed debounce never publishes an older
             // `updatedAt` than the change it represents (the server orders by it).
-            const outgoing = { ...nextState, updatedAt: new Date().toISOString() };
+            const outgoing = { ...nextState, updatedAt: new Date(toServerTimeMs()).toISOString() };
             try {
+                const reqStartedAt = Date.now();
                 const response = await apiFetch('/api/auth/me', {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ study_timer_state: outgoing })
                 });
+                const reqFinishedAt = Date.now();
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 if (syncReqSeqRef.current === localSeq) {
                     pushedIntentRef.current = intent;
@@ -829,6 +937,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                     // devices that have not seen a stop yet, and the answer tells
                     // this device what actually won.
                     const body = await response.json().catch(() => null);
+                    updateServerClockSkew(body?.serverNow, reqStartedAt, reqFinishedAt);
                     if (intentRef.current === intent && body?.study_timer_state !== undefined) {
                         applyRemoteTimerState(body.study_timer_state);
                     }
@@ -844,7 +953,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         }, 150);
 
         return () => { if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current); };
-    }, [activeSessions, customSubjects, timerControls, intentSeq, applyRemoteTimerState]);
+    }, [activeSessions, customSubjects, timerControls, intentSeq, applyRemoteTimerState, toServerTimeMs, updateServerClockSkew]);
 
     // On unmount, flush any still-pending timer state to the outbox so a stop
     // made right before unmount is never silently dropped.
@@ -866,14 +975,14 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     // keeps showing a timer that was stopped elsewhere until it is resumed.
     useEffect(() => {
         const poll = () => {
-            if (document.visibilityState !== 'visible') return;
+            if (document.visibilityState !== 'visible' && activeSessionsRef.current.length === 0) return;
             if (!hasLoadedRemoteRef.current || mountedRef.current === false) return;
             if (pendingPushRef.current || pushInFlightRef.current) return;
             pullTimerState({ includeSessions: false });
         };
         // When active timers are running, poll every 5s for snappy cross-device sync.
-        // When idle, poll every 15s to conserve network/battery.
-        const pollInterval = activeSessions.length > 0 ? 5000 : 15000;
+        // When idle, poll every 8s while visible so new timers on another device appear promptly.
+        const pollInterval = activeSessions.length > 0 ? 5000 : 8000;
         const interval = window.setInterval(poll, pollInterval);
         return () => window.clearInterval(interval);
     }, [activeSessions.length, pullTimerState]);
@@ -918,6 +1027,8 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         return () => window.clearInterval(interval);
     }, []);
 
+    const effectiveNow = toServerTimeMs(now);
+
     // Mirror all active sessions into the Android live activities / Origin Island.
     useEffect(() => {
         if (activeSessions.length === 0) {
@@ -927,7 +1038,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         const descriptors = activeSessions.map((active) => {
             const canonicalId = getActiveSessionId(active);
             const control = timerControls[canonicalId];
-            const elapsedMs = getElapsedMs(active, timerControls, now);
+            const elapsedMs = getElapsedMs(active, timerControls, effectiveNow);
             const targetMs = control?.targetMs || null;
             const remainingMs = targetMs ? Math.max(0, targetMs - elapsedMs) : null;
             const paused = Boolean(control?.paused);
@@ -947,7 +1058,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             };
         });
         islandActivityService.syncGroup('deepWork', descriptors);
-    }, [now, activeSessions, timerControls]);
+    }, [now, effectiveNow, activeSessions, timerControls]);
 
     // Finish a targeted session when its clock runs out.
     useEffect(() => {
@@ -955,17 +1066,17 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             const id = active.id;
             const control = timerControls[getActiveSessionId(active)];
             if (!control?.targetMs || control.paused || completingRef.current.has(id)) return;
-            if (getElapsedMs(active, timerControls, now) < control.targetMs) return;
+            if (getElapsedMs(active, timerControls, effectiveNow) < control.targetMs) return;
             completingRef.current.add(id);
             stopTimer(id);
         });
-    }, [now, activeSessions, timerControls]);
+    }, [effectiveNow, activeSessions, timerControls]);
 
     // Day-boundary split for all active sessions
     useEffect(() => {
         if (activeSessions.length === 0) return;
 
-        const dayStart = getStudyDayStart(new Date(now), resetOffsetHours);
+        const dayStart = getStudyDayStart(new Date(effectiveNow), resetOffsetHours);
         const needsSplit = [];
 
         activeSessions.forEach((active) => {
@@ -976,7 +1087,6 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         if (needsSplit.length === 0) return;
 
         needsSplit.forEach((active) => {
-            const startedAt = new Date(active.startedAt);
             const splitDuration = getElapsedMs(active, timerControlsRef.current, dayStart.getTime());
             if (splitDuration > 0) {
                 addCompletedSession({
@@ -989,11 +1099,12 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             }
         });
 
+        const splitStamp = new Date(toServerTimeMs()).toISOString();
         setTimerControls((prev) => {
             const next = { ...prev };
             needsSplit.forEach((active) => {
                 const id = getActiveSessionId(active);
-                if (next[id]) next[id] = { ...next[id], accumulatedMs: 0, resumedAt: dayStart.toISOString() };
+                if (next[id]) next[id] = { ...next[id], accumulatedMs: 0, resumedAt: dayStart.toISOString(), updatedAt: splitStamp };
             });
             return next;
         });
@@ -1004,12 +1115,12 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             return active;
         }));
         bumpIntent();
-    }, [activeSessions, now, resetOffsetHours]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [activeSessions, effectiveNow, resetOffsetHours]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const dayStart = useMemo(() => getStudyDayStart(new Date(now), resetOffsetHours), [now, resetOffsetHours]);
-    const dayEnd = useMemo(() => getNextStudyDayStart(new Date(now), resetOffsetHours), [now, resetOffsetHours]);
+    const dayStart = useMemo(() => getStudyDayStart(new Date(effectiveNow), resetOffsetHours), [effectiveNow, resetOffsetHours]);
+    const dayEnd = useMemo(() => getNextStudyDayStart(new Date(effectiveNow), resetOffsetHours), [effectiveNow, resetOffsetHours]);
     // eslint-disable-next-line no-unused-vars
-    const _dayKey = useMemo(() => getDayKey(new Date(now), resetOffsetHours), [now, resetOffsetHours]);
+    const _dayKey = useMemo(() => getDayKey(new Date(effectiveNow), resetOffsetHours), [effectiveNow, resetOffsetHours]);
 
     const totals = useMemo(() => {
         const bySubject = {};
@@ -1022,7 +1133,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         activeSessions.forEach((active) => {
             const startedAt = new Date(active.startedAt).getTime();
             const dayStartMs = dayStart.getTime();
-            const endMs = Math.min(now, dayEnd.getTime());
+            const endMs = Math.min(effectiveNow, dayEnd.getTime());
             const duration = startedAt >= dayStartMs
                 ? getElapsedMs(active, timerControls, endMs)
                 : Math.min(getElapsedMs(active, timerControls, endMs), Math.max(0, endMs - dayStartMs));
@@ -1031,10 +1142,10 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
         const total = Object.values(bySubject).reduce((sum, value) => sum + value, 0);
         return { total, bySubject };
-    }, [activeSessions, dayEnd, dayStart, now, sessions, timerControls]);
+    }, [activeSessions, dayEnd, dayStart, effectiveNow, sessions, timerControls]);
 
     const totalActiveElapsed = activeSessions.reduce((sum, active) => {
-        return sum + getElapsedMs(active, timerControls, now);
+        return sum + getElapsedMs(active, timerControls, effectiveNow);
     }, 0);
     const totalStudyMinutes = Math.floor(totals.total / 60000);
     const activeStudyMinutes = Math.floor(totalActiveElapsed / 60000);
@@ -1067,7 +1178,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     };
 
     const addCompletedSession = async (sessionData) => {
-        setSessions((prev) => mergeSessions(prev, [sessionData]));
+        setSessions((prev) => mergeStudySessions(prev, [sessionData]));
         // client_id makes the create idempotent: outbox replays and lost-response
         // retries upsert instead of inserting a duplicate row.
         const payload = {
@@ -1077,6 +1188,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             ended_at: sessionData.endedAt,
             duration_ms: sessionData.durationMs
         };
+        inFlightSessionMutationRef.current += 1;
         try {
             const res = await apiFetch('/api/timer/sessions', {
                 method: 'POST',
@@ -1090,7 +1202,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             try {
                 const serverSession = await res.json();
                 if (serverSession?.id) {
-                    setSessions((prev) => mergeSessions(prev, [{
+                    setSessions((prev) => mergeStudySessions(prev, [{
                         id: serverSession.id,
                         subject: serverSession.subject,
                         startedAt: serverSession.startedAt,
@@ -1101,13 +1213,15 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             } catch (_parseErr) { /* 204 or non-JSON is fine */ }
         } catch (_error) {
             await queueMutation('study_session_create', 'POST', '/api/timer/sessions', payload);
+        } finally {
+            inFlightSessionMutationRef.current = Math.max(0, inFlightSessionMutationRef.current - 1);
         }
     };
 
     const startTimer = () => {
         if (activeSessions.length >= MAX_CONCURRENT_TIMERS) return;
         if (activeSessions.some((s) => s.subject === selectedSubject)) return;
-        const startedAt = new Date().toISOString();
+        const startedAt = new Date(toServerTimeMs()).toISOString();
         const newSession = {
             id: `active_${Date.now()}`,
             subject: selectedSubject,
@@ -1120,7 +1234,8 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                 targetMs: targetMinutes > 0 ? targetMinutes * 60000 : null,
                 accumulatedMs: 0,
                 resumedAt: startedAt,
-                paused: false
+                paused: false,
+                updatedAt: startedAt
             }
         }));
         setActiveSessions((prev) => [...prev, newSession]);
@@ -1134,12 +1249,13 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         setTimerControls((prev) => {
             const control = normalizeControls(prev)[id] || { targetMs: null, accumulatedMs: 0, resumedAt: active.startedAt, paused: false };
             if (control.paused === paused) return prev;
-            const now = Date.now();
+            const serverNowMs = toServerTimeMs();
+            const stamp = new Date(serverNowMs).toISOString();
             return {
                 ...prev,
                 [id]: paused
-                    ? { ...control, accumulatedMs: getElapsedMs(active, prev, now), paused: true }
-                    : { ...control, resumedAt: new Date(now).toISOString(), paused: false }
+                    ? { ...control, accumulatedMs: getElapsedMs(active, prev, serverNowMs), paused: true, updatedAt: stamp }
+                    : { ...control, resumedAt: stamp, paused: false, updatedAt: stamp }
             };
         });
         bumpIntent();
@@ -1162,7 +1278,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         markStoppedSessions([active.id, canonicalId]);
         clearUncommittedSession(active.id);
         clearUncommittedSession(canonicalId);
-        const endedAt = new Date();
+        const endedAt = new Date(toServerTimeMs());
         const durationMs = getElapsedMs(active, timerControlsRef.current, endedAt.getTime());
 
         if (durationMs > 0) {
@@ -1218,11 +1334,12 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         setActiveSessions([]);
         setTimerControls({});
         setSessions((prev) => prev.filter((session) => getSessionDurationForDay(session, dayStart, dayEnd) <= 0));
-        resetAtRef.current = new Date().toISOString();
+        resetAtRef.current = new Date(toServerTimeMs()).toISOString();
         bumpIntent();
 
         const fromISO = dayStart.toISOString();
         const toISO = dayEnd.toISOString();
+        inFlightSessionMutationRef.current += 1;
         try {
             // Active timers are synced by the shared state path (bumpIntent above);
             // here we only clear the completed sessions for the day.
@@ -1231,6 +1348,8 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         } catch (error) {
             console.warn('Failed to sync timer reset, queueing for later', error);
             await queueMutation('timer_sessions_delete', 'DELETE', `/api/timer/sessions?from=${encodeURIComponent(fromISO)}&to=${encodeURIComponent(toISO)}`, {});
+        } finally {
+            inFlightSessionMutationRef.current = Math.max(0, inFlightSessionMutationRef.current - 1);
         }
     };
 
@@ -1257,12 +1376,15 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         const confirmed = await nativeConfirm('Delete this study session?');
         if (!confirmed) return;
         setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+        inFlightSessionMutationRef.current += 1;
         try {
             const res = await apiFetch(`/api/timer/sessions/${sessionId}`, { method: 'DELETE' });
             if (!res.ok) throw new Error(`DELETE ${res.status}`);
         } catch (error) {
             console.warn('Failed to delete session remotely, queueing for later', error);
             await queueMutation('timer_session_delete', 'DELETE', `/api/timer/sessions/${sessionId}`, {});
+        } finally {
+            inFlightSessionMutationRef.current = Math.max(0, inFlightSessionMutationRef.current - 1);
         }
     };
 
@@ -1277,6 +1399,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                 durationMs: updates.duration_ms ?? s.durationMs
             };
         }));
+        inFlightSessionMutationRef.current += 1;
         try {
             await apiFetch(`/api/timer/sessions/${sessionId}`, {
                 method: 'PUT',
@@ -1285,6 +1408,8 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             });
         } catch (error) {
             console.warn('Failed to update session remotely', error);
+        } finally {
+            inFlightSessionMutationRef.current = Math.max(0, inFlightSessionMutationRef.current - 1);
         }
     };
 
@@ -1467,7 +1592,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                             {activeSessions.map((active) => {
                                 const control = timerControls[getActiveSessionId(active)];
-                                const elapsed = getElapsedMs(active, timerControls, now);
+                                const elapsed = getElapsedMs(active, timerControls, effectiveNow);
                                 const remaining = control?.targetMs ? Math.max(0, control.targetMs - elapsed) : null;
                                 const color = getTagColor(active.subject, tagColors);
                                 return (

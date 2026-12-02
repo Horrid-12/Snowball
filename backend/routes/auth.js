@@ -250,10 +250,10 @@ router.get('/me', requireAuth, async (req, res, next) => {
             if (insertError) {
                 return res.status(404).json({ error: 'User not found' });
             }
-            return res.json(mapUserSettings(newUser));
+            return res.json({ ...mapUserSettings(newUser), serverNow: new Date().toISOString() });
         }
 
-        res.json(mapUserSettings(user));
+        res.json({ ...mapUserSettings(user), serverNow: new Date().toISOString() });
     } catch (err) {
         next(err);
     }
@@ -285,7 +285,7 @@ router.put('/me', requireAuth, validate(schemas.userSettings), async (req, res, 
 
                 const storedStopped = Array.isArray(storedState?.stoppedIds) ? storedState.stoppedIds : [];
                 const incomingStopped = Array.isArray(study_timer_state?.stoppedIds) ? study_timer_state.stoppedIds : [];
-                const stoppedIds = [...new Set([...incomingStopped, ...storedStopped].filter(Boolean))].slice(-MAX_STOPPED_IDS);
+                const stoppedIds = [...new Set([...incomingStopped, ...storedStopped].filter(Boolean))].slice(0, MAX_STOPPED_IDS);
                 const stopped = new Set(stoppedIds);
 
                 const resetAt = study_timer_state?.resetAt || storedState?.resetAt || null;
@@ -326,9 +326,10 @@ router.put('/me', requireAuth, validate(schemas.userSettings), async (req, res, 
                 if (study_timer_state?.resetAt && (!storedState?.resetAt || new Date(study_timer_state.resetAt) > new Date(storedState.resetAt))) {
                     activeSessions = incomingActive;
                 } else {
-                    // Union stored and incoming active sessions by canonical key (CRDT union)
+                    // Union incoming and stored active sessions by canonical key (CRDT union).
+                    // Put incomingActive first so newly started timers aren't dropped by stale server slots.
                     const byKey = new Map();
-                    [...storedActive, ...incomingActive].forEach((s) => {
+                    [...incomingActive, ...storedActive].forEach((s) => {
                         const key = getSessionKey(s);
                         if (key && !byKey.has(key)) {
                             byKey.set(key, s);
@@ -341,11 +342,37 @@ router.put('/me', requireAuth, validate(schemas.userSettings), async (req, res, 
                 const incomingCustom = Array.isArray(study_timer_state?.customSubjects) ? study_timer_state.customSubjects : [];
                 const customSubjects = [...new Set([...storedCustom, ...incomingCustom].filter(Boolean))];
 
+                // Merge timerControls per active session (newer updatedAt wins) and prune stopped/expired entries.
+                const storedControls = (storedState?.timerControls && typeof storedState.timerControls === 'object')
+                    ? storedState.timerControls
+                    : {};
+                const incomingControls = (study_timer_state?.timerControls && typeof study_timer_state.timerControls === 'object')
+                    ? study_timer_state.timerControls
+                    : {};
+                const activeIds = new Set(activeSessions.map((s) => getSessionKey(s)).filter(Boolean));
+                const timerControls = {};
+                activeIds.forEach((id) => {
+                    const inc = incomingControls[id];
+                    const sto = storedControls[id];
+                    if (inc && sto) {
+                        const incUpdated = inc.updatedAt ? new Date(inc.updatedAt).getTime() : NaN;
+                        const stoUpdated = sto.updatedAt ? new Date(sto.updatedAt).getTime() : NaN;
+                        if (Number.isFinite(incUpdated) && Number.isFinite(stoUpdated)) {
+                            timerControls[id] = incUpdated >= stoUpdated ? inc : sto;
+                        } else {
+                            timerControls[id] = inc;
+                        }
+                    } else if (inc || sto) {
+                        timerControls[id] = inc || sto;
+                    }
+                });
+
                 updateFields.study_timer_state = {
                     ...study_timer_state,
                     activeSessions,
                     activeSession: activeSessions[0] || null,
                     customSubjects,
+                    timerControls,
                     stoppedIds,
                     resetAt,
                     updatedAt: new Date().toISOString()
@@ -356,7 +383,7 @@ router.put('/me', requireAuth, validate(schemas.userSettings), async (req, res, 
             const { data: user, error } = await selectUserWithFallback(req.user.id);
 
             if (error || !user) return res.status(404).json({ error: 'User not found' });
-            return res.json(mapUserSettings(user));
+            return res.json({ ...mapUserSettings(user), serverNow: new Date().toISOString() });
         }
 
         // Backward compatibility: If an old client sends sessions in the blob, 
@@ -409,10 +436,10 @@ router.put('/me', requireAuth, validate(schemas.userSettings), async (req, res, 
                 .select(getUserSelectClause())
                 .single();
             if (insertError) throw insertError;
-            return res.json(mapUserSettings(newUser));
+            return res.json({ ...mapUserSettings(newUser), serverNow: new Date().toISOString() });
         }
 
-        res.json(mapUserSettings(user));
+        res.json({ ...mapUserSettings(user), serverNow: new Date().toISOString() });
         } catch (err) {
             next(err);
         }
