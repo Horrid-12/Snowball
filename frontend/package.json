@@ -1,7 +1,7 @@
 {
     "name":  "frontend",
     "private":  true,
-    "version":  "8.5.1",
+    "version":  "8.5.2",
     "type":  "module",
     "engines":  {
                     "node":  "\u003e=22"

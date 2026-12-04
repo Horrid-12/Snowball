@@ -12,6 +12,7 @@ const previewKinds = new Set();
 const sweptEmptyKinds = new Set();
 let permissionDenied = false;
 let actionListener = null;
+let capabilitiesCache = null;
 
 function bumpGeneration(key) {
     const next = (generations.get(key) || 0) + 1;
@@ -198,6 +199,37 @@ export const islandActivityService = {
 
     onOpen(listener) {
         return IslandActivity.addListener('islandOpened', listener);
+    },
+
+    /**
+     * Which system surface this device will use: vivo island, Samsung Now Bar,
+     * OnePlus Live Alerts, stock Live Updates, or the standard notification.
+     * Never claims a surface the native capability check rejected.
+     */
+    async getCapabilities() {
+        if (capabilitiesCache) return capabilitiesCache;
+        if (Capacitor.getPlatform() !== 'android') {
+            capabilitiesCache = {
+                platform: Capacitor.getPlatform(),
+                originOSExtras: false,
+                liveUpdates: false,
+                notificationsGranted: false
+            };
+            return capabilitiesCache;
+        }
+        try {
+            const result = await IslandActivity.getCapabilities();
+            capabilitiesCache = { ...result, platform: result?.platform || 'standard' };
+        } catch {
+            // Older native build without the capability method.
+            capabilitiesCache = {
+                platform: 'standard',
+                originOSExtras: false,
+                liveUpdates: false,
+                notificationsGranted: false
+            };
+        }
+        return capabilitiesCache;
     },
 
     // One owner at a time: two mounted timer cards must not toggle twice.
