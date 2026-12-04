@@ -8,10 +8,10 @@ import {
     calculateProductivityScore,
     formatLocalDate,
     getStoredResetOffsetHours,
-    getTaskLogicalDate,
     getTodayDateString
 } from '../utils/productivityScore.js';
-import { getTagColor, loadTagColors, parseTags } from '../utils/tagColors.js';
+import { getTagColor, loadTagColors } from '../utils/tagColors.js';
+import { buildTagBreakdown, filterTasksForTagRange } from '../utils/tagAnalytics.js';
 import { buildDailySeries, buildWeekdayAverages, computeStreaks, summarizeSeries } from '../utils/statTrends.js';
 import { StatSection, SummaryRow, TrendChart, WeekdayBars } from './StatCharts.jsx';
 import { ActivityHeatmapSkeleton } from './Skeletons.jsx';
@@ -45,26 +45,6 @@ const buildLast7Days = (activity, today, currentDisplayScore) => {
     }
 
     return days;
-};
-
-const buildTagBreakdown = (tasks, tagColorMap) => {
-    const counts = new Map();
-
-    tasks.forEach((task) => {
-        const normalized = parseTags(task.tags).length > 0 ? parseTags(task.tags) : ['Untagged'];
-        normalized.forEach((tag) => {
-            counts.set(tag, (counts.get(tag) || 0) + 1);
-        });
-    });
-
-    return Array.from(counts.entries())
-        .map(([tag, count], index) => ({
-            tag,
-            count,
-            color: getTagColor(tag, tagColorMap) || chartPalette[index % chartPalette.length],
-        }))
-        .sort((left, right) => right.count - left.count)
-        .slice(0, 6);
 };
 
 const buildPieSlices = (items) => {
@@ -971,6 +951,12 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
     );
 
     const tagFilteredTasks = useMemo(() => {
+        const calendarNow = new Date();
+        const calendarToday = formatLocalDate(calendarNow);
+        const calendarWeeklyStart = new Date(calendarNow);
+        calendarWeeklyStart.setDate(calendarNow.getDate() - 6);
+        const calendarMonthlyStart = new Date(calendarNow);
+        calendarMonthlyStart.setDate(calendarNow.getDate() - 29);
         const shiftedNow = new Date(Date.now() - (resetOffsetHours * 60 * 60 * 1000));
         const weeklyStart = new Date(shiftedNow);
         weeklyStart.setDate(shiftedNow.getDate() - 6);
@@ -979,28 +965,23 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
         const weeklyStartKey = formatLocalDate(weeklyStart);
         const monthlyStartKey = formatLocalDate(monthlyStart);
 
-        return analyticsTasks.filter((task) => {
-            if (tagRange === 'lifetime') {
-                return true;
-            }
-
-            const logicalDate = getTaskLogicalDate(task, resetOffsetHours);
-
-            if (tagRange === 'today') {
-                return logicalDate === today || (!logicalDate && !task.is_archived);
-            }
-            if (tagRange === 'weekly') {
-                return (!logicalDate && !task.is_archived) || (logicalDate >= weeklyStartKey && logicalDate <= today);
-            }
-            if (tagRange === 'monthly') {
-                return (!logicalDate && !task.is_archived) || (logicalDate >= monthlyStartKey && logicalDate <= today);
-            }
-            return true;
+        return filterTasksForTagRange(analyticsTasks, {
+            range: tagRange,
+            today,
+            weeklyStartKey,
+            monthlyStartKey,
+            calendarToday,
+            calendarWeeklyStartKey: formatLocalDate(calendarWeeklyStart),
+            calendarMonthlyStartKey: formatLocalDate(calendarMonthlyStart),
+            resetOffsetHours
         });
     }, [analyticsTasks, resetOffsetHours, tagRange, today]);
 
     const pieSlices = useMemo(
-        () => buildPieSlices(buildTagBreakdown(tagFilteredTasks, tagColorMap)),
+        () => buildPieSlices(buildTagBreakdown(tagFilteredTasks).map((item, index) => ({
+            ...item,
+            color: getTagColor(item.tag, tagColorMap) || chartPalette[index % chartPalette.length]
+        }))),
         [tagColorMap, tagFilteredTasks]
     );
 
