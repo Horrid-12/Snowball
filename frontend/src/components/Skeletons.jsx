@@ -715,6 +715,8 @@ export const LoadingFallback = ({ variant = 'default', height = '120px' }) => {
             return <SettingsModalSkeleton />;
         case 'history-modal':
             return <HistoryModalSkeleton />;
+        case 'calculator-modal':
+            return <ModalSkeleton title="Calculator" height="480px" />;
         case 'composer-modal':
             return <ComposerModalSkeleton />;
         default:

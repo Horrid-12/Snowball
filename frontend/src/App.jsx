@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
     BarChart3,
     Bell,
+    Calculator,
     CalendarDays,
     ChevronDown,
     ChevronUp,
@@ -81,6 +82,7 @@ const loadTaskComposerPanel = () => import('./components/TaskComposerPanel.jsx')
 const loadFriendsPanel = () => import('./components/FriendsPanel.jsx');
 const loadCalendar = () => import('./components/Calendar.jsx');
 const loadCalendarSummaryCard = () => import('./components/CalendarSummaryCard.jsx');
+const loadCalculator = () => import('./components/calculator/CalculatorShell.jsx');
 
 const LAZY_CHUNK_LOADERS = [
     loadTaskBoard,
@@ -94,7 +96,8 @@ const LAZY_CHUNK_LOADERS = [
     loadTaskComposerPanel,
     loadFriendsPanel,
     loadCalendar,
-    loadCalendarSummaryCard
+    loadCalendarSummaryCard,
+    loadCalculator
 ];
 
 const TaskBoard = React.lazy(loadTaskBoard);
@@ -109,6 +112,7 @@ const TaskComposerPanel = React.lazy(loadTaskComposerPanel);
 const FriendsPanel = React.lazy(loadFriendsPanel);
 const Calendar = React.lazy(loadCalendar);
 const CalendarSummaryCard = React.lazy(loadCalendarSummaryCard);
+const CalculatorShell = React.lazy(loadCalculator);
 
 const DynamicColorPlugin = registerPlugin('DynamicColor');
 
@@ -232,6 +236,7 @@ function App() {
     const [showSettings, setShowSettings] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
     const [showCalendar, setShowCalendar] = useState(false);
+    const [showCalculator, setShowCalculator] = useState(false);
     const [showTaskComposer, setShowTaskComposer] = useState(false);
     const [showFriends, setShowFriends] = useState(false);
 
@@ -1514,8 +1519,12 @@ function App() {
             setShowCalendar(false);
             return true;
         }
+        if (showCalculator) {
+            setShowCalculator(false);
+            return true;
+        }
         return false;
-    }, [showSettings, showHistory, showTaskComposer, showFriends, showCalendar]);
+    }, [showSettings, showHistory, showTaskComposer, showFriends, showCalendar, showCalculator]);
 
     const handleInAppBack = useCallback(() => {
         if (closeTransientUi()) {
@@ -1539,7 +1548,9 @@ function App() {
               ? 'history'
               : showCalendar
                 ? 'calendar'
-                : showTaskComposer
+                : showCalculator
+                  ? 'calculator'
+                  : showTaskComposer
                   ? 'composer'
                   : showFriends
                     ? 'friends-panel'
@@ -1561,6 +1572,7 @@ function App() {
         showSettings,
         showHistory,
         showCalendar,
+        showCalculator,
         showTaskComposer,
         showFriends,
         isMobile,
@@ -2346,6 +2358,20 @@ function App() {
                                     <CalendarDays size={isMobile ? 20 : 18} />
                                 </button>
                                 <button
+                                    onClick={() => setShowCalculator(true)}
+                                    className="header-icon-btn"
+                                    title="Calculator"
+                                    aria-label="Open calculator"
+                                    style={{
+                                        color: 'var(--text-primary)',
+                                        padding: isMobile ? '5px' : '0',
+                                        display: 'flex',
+                                        alignItems: 'center'
+                                    }}
+                                >
+                                    <Calculator size={isMobile ? 20 : 18} />
+                                </button>
+                                <button
                                     onClick={() => setShowFriends((prev) => !prev)}
                                     className="header-icon-btn"
                                     title="Friends"
@@ -2584,6 +2610,12 @@ function App() {
                 {showHistory && user && !preloadingData && (
                     <Suspense fallback={<LoadingFallback variant="history-modal" height="320px" />}>
                         <HistoryVault tasks={tasks} onClose={() => setShowHistory(false)} />
+                    </Suspense>
+                )}
+
+                {showCalculator && user && !preloadingData && (
+                    <Suspense fallback={<LoadingFallback variant="calculator-modal" height="480px" />}>
+                        <CalculatorShell onClose={() => setShowCalculator(false)} />
                     </Suspense>
                 )}
 
