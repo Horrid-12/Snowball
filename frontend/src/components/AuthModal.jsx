@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { Github } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { getApiErrorMessage } from '../utils/api.js';
 import { apiFetch, persistSession, setAuthToken } from '../utils/apiClient.js';
 import { DoodleLayer, SnowballMark } from './Doodles.jsx';
@@ -8,6 +9,48 @@ const AuthModal = ({ onLogin }) => {
     const [formData, setFormData] = useState({ username: '', email: '', password: '' });
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
+
+    useEffect(() => {
+        const messages = {
+            cancelled: 'Sign-in was cancelled.',
+            invalid_state: 'This sign-in link expired or was already used. Please try again.',
+            email_conflict:
+                'That email belongs to a different Snowball account. Sign in with that account, then link this provider in Security & Login.',
+            conflict:
+                'This provider is already linked to another Snowball account. Sign in to that account to manage it.',
+            error: 'Provider sign-in failed. Please try again.'
+        };
+        const callback = new URLSearchParams(window.location.search).get('auth');
+        if (messages[callback]) {
+            setError(messages[callback]);
+            const params = new URLSearchParams(window.location.search);
+            params.delete('auth');
+            params.delete('auth_code');
+            const query = params.toString();
+            window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+        }
+        const handleCallbackFailure = (event) => setError(event.detail || messages.error);
+        window.addEventListener('snowball-auth-callback-failed', handleCallbackFailure);
+        return () => window.removeEventListener('snowball-auth-callback-failed', handleCallbackFailure);
+    }, []);
+
+    const handleProviderSignIn = async (provider) => {
+        if (loading) return;
+        setError('');
+        setLoading(true);
+        try {
+            const query = new URLSearchParams({ return_to: window.location.origin });
+            const response = await apiFetch(`/api/auth/providers/${provider}/start?${query}`);
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.url) {
+                throw new Error(data.error || `Could not start ${provider} sign-in`);
+            }
+            window.location.assign(data.url);
+        } catch (err) {
+            setError(err.message || 'Could not start provider sign-in');
+            setLoading(false);
+        }
+    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -76,6 +119,32 @@ const AuthModal = ({ onLogin }) => {
                         {error}
                     </p>
                 )}
+
+                <div className="auth-provider-buttons">
+                    <button
+                        type="button"
+                        className="auth-provider-button"
+                        onClick={() => handleProviderSignIn('google')}
+                        disabled={loading}
+                    >
+                        <span className="auth-google-mark" aria-hidden="true">
+                            G
+                        </span>
+                        Continue with Google
+                    </button>
+                    <button
+                        type="button"
+                        className="auth-provider-button"
+                        onClick={() => handleProviderSignIn('github')}
+                        disabled={loading}
+                    >
+                        <Github size={19} aria-hidden="true" />
+                        Continue with GitHub
+                    </button>
+                </div>
+                <div className="auth-divider" aria-hidden="true">
+                    <span>or</span>
+                </div>
 
                 <form onSubmit={handleSubmit} className="auth-form">
                     <input

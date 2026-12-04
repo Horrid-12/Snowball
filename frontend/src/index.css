@@ -1416,6 +1416,56 @@ body.style-riff {
     gap: 0.8rem;
 }
 
+.auth-provider-buttons {
+    display: grid;
+    gap: 0.6rem;
+}
+
+.auth-provider-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    width: 100%;
+    min-height: 46px;
+    padding: 0.7rem 1rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.85rem;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.auth-provider-button:disabled {
+    cursor: wait;
+    opacity: 0.6;
+}
+
+.auth-google-mark {
+    color: #4285f4;
+    font: 800 1.1rem Arial, sans-serif;
+}
+
+.auth-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 1rem 0;
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+    flex: 1;
+    height: 1px;
+    background: var(--border-color);
+    content: '';
+}
+
 .auth-input {
     width: 100%;
     padding: 0.8rem 0.95rem;

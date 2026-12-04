@@ -14,6 +14,7 @@ import {
     Edit2,
     FileText,
     Flame,
+    Github,
     Music,
     Palette,
     Repeat,
@@ -98,6 +99,7 @@ const SETTINGS_SECTIONS = [
     { id: 'general', title: 'General', description: 'Identity, daily reset, penalties, and reminders.' },
     { id: 'dashboard', title: 'Dashboard Cards', description: 'Show or hide cards on your dashboard.' },
     { id: 'themes', title: 'Themes & Tags', description: 'Appearance, custom colors, tags, and backup.' },
+    { id: 'security', title: 'Security & Login', description: 'Manage your password and connected sign-in providers.' },
     { id: 'technical', title: 'Technical', description: 'Build info, integrations, updates, and recovery.' }
 ];
 
@@ -284,6 +286,11 @@ const SettingsModal = ({
     const [spotifyCredentialsMessage, setSpotifyCredentialsMessage] = useState('');
     const [spotifyCredentialsTableMissing, setSpotifyCredentialsTableMissing] = useState(false);
     const [activeSettingsSection, setActiveSettingsSection] = useState('general');
+    const [authMethods, setAuthMethods] = useState({ passwordEnabled: true, identities: [] });
+    const [authBusy, setAuthBusy] = useState('');
+    const [authMessage, setAuthMessage] = useState('');
+    const [newAuthPassword, setNewAuthPassword] = useState('');
+    const [confirmAuthPassword, setConfirmAuthPassword] = useState('');
     // Phone/Android accordion: exactly one category is open at a time.
     const [expandedSection, setExpandedSection] = useState('general');
     const [appBuildInfo, setAppBuildInfo] = useState({
@@ -315,6 +322,110 @@ const SettingsModal = ({
         return stored !== 'false';
     });
     const [discordStatus, setDiscordStatus] = useState(null);
+
+    const loadAuthMethods = useCallback(async () => {
+        try {
+            const response = await apiFetch('/api/auth/providers/identities');
+            const payload = await response.json().catch(() => ({}));
+            if (response.ok) setAuthMethods({
+                passwordEnabled: payload.passwordEnabled !== false,
+                identities: Array.isArray(payload.identities) ? payload.identities : []
+            });
+        } catch {}
+    }, []);
+
+    useEffect(() => {
+        loadAuthMethods();
+        try {
+            const callbackMessage = sessionStorage.getItem('snowball_auth_callback_result');
+            if (callbackMessage) {
+                setAuthMessage(callbackMessage);
+                sessionStorage.removeItem('snowball_auth_callback_result');
+                setExpandedSection('security');
+                setActiveSettingsSection('security');
+            }
+        } catch {}
+    }, [loadAuthMethods]);
+
+    const handleProviderLink = async (provider) => {
+        setAuthBusy(provider);
+        setAuthMessage('');
+        try {
+            const query = new URLSearchParams({ return_to: window.location.origin });
+            const response = await apiFetch(`/api/auth/providers/${provider}/link?${query}`);
+            const payload = await response.json().catch(() => ({}));
+            if (response.status === 428) throw new Error('Please sign out and sign in again before linking a provider.');
+            if (!response.ok || !payload.url) throw new Error(payload.error || 'Could not start provider linking.');
+            window.location.assign(payload.url);
+        } catch (error) {
+            setAuthMessage(error.message || 'Could not start provider linking.');
+            setAuthBusy('');
+        }
+    };
+
+    const handleProviderUnlink = async (provider) => {
+        if (!window.confirm(`Unlink ${provider === 'google' ? 'Google' : 'GitHub'} from this Snowball account?`)) return;
+        setAuthBusy(provider);
+        setAuthMessage('');
+        try {
+            const response = await apiFetch(`/api/auth/providers/${provider}`, { method: 'DELETE' });
+            const payload = await response.json().catch(() => ({}));
+            if (response.status === 428) throw new Error('Please sign out and sign in again before unlinking a provider.');
+            if (!response.ok) throw new Error(payload.error || 'Could not unlink this provider.');
+            await loadAuthMethods();
+            setAuthMessage(`${provider === 'google' ? 'Google' : 'GitHub'} unlinked.`);
+        } catch (error) {
+            setAuthMessage(error.message || 'Could not unlink this provider.');
+        } finally {
+            setAuthBusy('');
+        }
+    };
+
+    const handleAuthPasswordSave = async (event) => {
+        event.preventDefault();
+        setAuthBusy('password');
+        setAuthMessage('');
+        try {
+            const response = await apiFetch('/api/auth/providers/password', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: newAuthPassword })
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (response.status === 428) throw new Error('Please sign out and sign in again before changing password login.');
+            if (!response.ok) throw new Error(payload.error || 'Could not save password.');
+            setNewAuthPassword('');
+            await loadAuthMethods();
+            setAuthMessage('Password login is enabled.');
+        } catch (error) {
+            setAuthMessage(error.message || 'Could not save password.');
+        } finally {
+            setAuthBusy('');
+        }
+    };
+
+    const handleRemovePasswordLogin = async () => {
+        if (!window.confirm('Remove password login? You will only be able to sign in with a linked provider.')) return;
+        setAuthBusy('password');
+        setAuthMessage('');
+        try {
+            const response = await apiFetch('/api/auth/providers/password', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: confirmAuthPassword })
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (response.status === 428) throw new Error('Please sign out and sign in again before removing password login.');
+            if (!response.ok) throw new Error(payload.error || 'Could not remove password login.');
+            setConfirmAuthPassword('');
+            await loadAuthMethods();
+            setAuthMessage('Password login removed.');
+        } catch (error) {
+            setAuthMessage(error.message || 'Could not remove password login.');
+        } finally {
+            setAuthBusy('');
+        }
+    };
 
     // Live Discord IPC status (desktop only) — drives the honest label + status line.
     useEffect(() => {
@@ -2599,9 +2710,107 @@ const SettingsModal = ({
                             </div>
                         </div>
 
-                        {/* Technical Section */}
+                        {/* Security & Login Section */}
                         <SettingsAccordionHeader
                             section={SETTINGS_SECTIONS[3]}
+                            expanded={expandedSection === 'security'}
+                            onToggle={() => setExpandedSection((prev) => (prev === 'security' ? null : 'security'))}
+                        />
+                        <div
+                            id="settings-security"
+                            className={`settings-section${expandedSection === 'security' ? ' is-expanded' : ''}`}
+                            style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}
+                        >
+                            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5 }}>
+                                Login methods all open this same Snowball account. Linking a provider does not grant Google Calendar access.
+                                Sign in again before changing security methods.
+                            </p>
+                            {authMessage && <p role="status" style={{ margin: 0, color: 'var(--accent-color)', fontSize: '0.82rem' }}>{authMessage}</p>}
+                            <div style={{ padding: '0.9rem', border: '1px solid var(--border-color)', borderRadius: '0.75rem', background: 'var(--bg-secondary)' }}>
+                                <strong style={{ display: 'block', marginBottom: '0.35rem' }}>Username and password</strong>
+                                <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
+                                    {authMethods.passwordEnabled ? 'Password login is enabled.' : 'Password login is disabled.'}
+                                    {user?.username ? ` Username: ${user.username}.` : ''}
+                                </span>
+                                <form onSubmit={handleAuthPasswordSave} style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', marginTop: '0.75rem' }}>
+                                    <label style={{ fontSize: '0.78rem' }} htmlFor="security-new-password">
+                                        {authMethods.passwordEnabled ? 'Set a new password' : 'Add password login'}
+                                    </label>
+                                    <input
+                                        id="security-new-password"
+                                        className="auth-input"
+                                        type="password"
+                                        autoComplete="new-password"
+                                        minLength={8}
+                                        maxLength={128}
+                                        required
+                                        value={newAuthPassword}
+                                        onChange={(event) => setNewAuthPassword(event.target.value)}
+                                    />
+                                    <button className="riff-btn" type="submit" disabled={!!authBusy}>
+                                        {authBusy === 'password' ? 'Saving…' : authMethods.passwordEnabled ? 'Change password' : 'Enable password login'}
+                                    </button>
+                                </form>
+                                {authMethods.passwordEnabled && (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', marginTop: '1rem', paddingTop: '0.8rem', borderTop: '1px solid var(--border-color)' }}>
+                                        <label htmlFor="security-confirm-password" style={{ fontSize: '0.78rem' }}>Confirm current password to remove password login</label>
+                                        <input
+                                            id="security-confirm-password"
+                                            className="auth-input"
+                                            type="password"
+                                            autoComplete="current-password"
+                                            value={confirmAuthPassword}
+                                            onChange={(event) => setConfirmAuthPassword(event.target.value)}
+                                        />
+                                        <button
+                                            type="button"
+                                            className="riff-btn"
+                                            disabled={!!authBusy || authMethods.identities.length === 0 || !confirmAuthPassword}
+                                            onClick={handleRemovePasswordLogin}
+                                        >
+                                            Remove password login
+                                        </button>
+                                        {authMethods.identities.length === 0 && (
+                                            <span style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>Link Google or GitHub first; Snowball prevents removing the last login method.</span>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                            {[
+                                { provider: 'google', label: 'Google', icon: <span className="auth-google-mark" aria-hidden="true">G</span> },
+                                { provider: 'github', label: 'GitHub', icon: <Github size={18} aria-hidden="true" /> }
+                            ].map(({ provider, label, icon }) => {
+                                const identity = authMethods.identities.find((item) => item.provider === provider);
+                                return (
+                                    <div key={provider} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.9rem', border: '1px solid var(--border-color)', borderRadius: '0.75rem', background: 'var(--bg-secondary)' }}>
+                                        <span aria-hidden="true" style={{ display: 'grid', placeItems: 'center', width: 28 }}>{icon}</span>
+                                        <div style={{ minWidth: 0, flex: 1 }}>
+                                            <strong>{label}</strong>
+                                            <div style={{ color: 'var(--text-secondary)', fontSize: '0.76rem', overflowWrap: 'anywhere' }}>
+                                                {identity
+                                                    ? (provider === 'github'
+                                                        ? [identity.provider_username && `@${identity.provider_username}`, identity.provider_email].filter(Boolean).join(' · ') || 'Connected'
+                                                        : identity.provider_email || 'Connected')
+                                                    : 'Not connected'}
+                                            </div>
+                                        </div>
+                                        {identity ? (
+                                            <button type="button" className="riff-btn" disabled={!!authBusy} onClick={() => handleProviderUnlink(provider)}>
+                                                {authBusy === provider ? 'Working…' : 'Unlink'}
+                                            </button>
+                                        ) : (
+                                            <button type="button" className="riff-btn" disabled={!!authBusy} onClick={() => handleProviderLink(provider)}>
+                                                {authBusy === provider ? 'Connecting…' : `Link ${label}`}
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {/* Technical Section */}
+                        <SettingsAccordionHeader
+                            section={SETTINGS_SECTIONS[4]}
                             expanded={expandedSection === 'technical'}
                             onToggle={() => setExpandedSection((prev) => (prev === 'technical' ? null : 'technical'))}
                         />

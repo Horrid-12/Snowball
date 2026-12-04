@@ -80,6 +80,12 @@ export const schemas = {
         username: z.string().trim().min(1, 'Username/email is required'),
         password: z.string().min(1, 'Password is required')
     }),
+    passwordSetup: z.object({
+        password: z.string().min(8, 'Password must be at least 8 characters').max(128, 'Password must be at most 128 characters')
+    }),
+    passwordRemoval: z.object({
+        password: z.string().min(1, 'Password confirmation is required').max(128)
+    }),
     forgotPassword: z.object({
         identifier: z.string().trim().min(1, 'Username or email is required')
     }),

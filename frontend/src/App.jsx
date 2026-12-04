@@ -36,7 +36,7 @@ import { googleCalendarWatch } from './services/GoogleCalendarWatchService.js';
 import { islandActivityService } from './services/IslandActivityService.js';
 import { notificationService } from './services/NotificationService.js';
 import { syncService } from './services/SyncService.js';
-import { apiFetch, clearSession, hasPersistedSession, initAuthFromStorage, setUserData } from './utils/apiClient.js';
+import { apiFetch, clearSession, hasPersistedSession, initAuthFromStorage, persistSession, setAuthToken, setUserData } from './utils/apiClient.js';
 import { getStoredCardPreferences, isCardEffectivelyVisible, saveCardPreferences } from './utils/dashboardCards.js';
 import { applyMonetTheme, generateMonetPalette, loadDynamicStyle, saveDynamicStyle } from './utils/MonetEngine.js';
 import {
@@ -174,6 +174,56 @@ function App() {
     userRef.current = user;
     const [token, setToken] = useState(() => hasPersistedSession());
 
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const callback = params.get('auth');
+        const code = params.get('auth_code');
+        if (callback === 'success' && code) {
+            params.delete('auth_code');
+            const query = params.toString();
+            window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+            apiFetch('/api/auth/providers/exchange', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code })
+            }).then(async (response) => {
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok || !payload.token) throw new Error(payload.error || 'Sign-in code expired');
+                setAuthToken(payload.token);
+                persistSession();
+                setToken(true);
+                const currentParams = new URLSearchParams(window.location.search);
+                currentParams.delete('auth');
+                const currentQuery = currentParams.toString();
+                window.history.replaceState({}, '', `${window.location.pathname}${currentQuery ? `?${currentQuery}` : ''}${window.location.hash}`);
+            }).catch((error) => {
+                console.error('Provider sign-in could not be completed:', error.message);
+                setCheckingAuth(false);
+                params.set('auth', 'error');
+                window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+                window.dispatchEvent(new CustomEvent('snowball-auth-callback-failed', {
+                    detail: 'Provider sign-in failed. Please try again.'
+                }));
+            });
+        } else if (['linked', 'conflict', 'email_conflict', 'cancelled', 'invalid_state', 'error'].includes(callback) && token) {
+            const messages = {
+                linked: 'Provider linked successfully.',
+                conflict: 'This provider is already linked to another Snowball account.',
+                email_conflict: 'That email belongs to a different Snowball account. No accounts were merged.',
+                cancelled: 'Provider authentication was cancelled.',
+                invalid_state: 'This provider link expired or was already used. Please try again.',
+                error: 'Provider linking failed. Please try again.'
+            };
+            try { sessionStorage.setItem('snowball_auth_callback_result', messages[callback]); } catch {}
+            setShowSettings(true);
+        }
+        if (params.has('auth') && callback !== 'success' && token) {
+            params.delete('auth');
+            const query = params.toString();
+            window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+        }
+    }, [token]);
+
     const [theme, setTheme] = useState(() => {
         const stored = localStorage.getItem('snowball_theme');
         if (stored) return normalizeThemeId(stored);
@@ -297,7 +347,11 @@ function App() {
 
     const [tasks, setTasks] = useState([]);
     const [tasksLoading, setTasksLoading] = useState(true);
-    const [checkingAuth, setCheckingAuth] = useState(!!token);
+    const [checkingAuth, setCheckingAuth] = useState(() => {
+        if (token) return true;
+        const params = new URLSearchParams(window.location.search);
+        return params.get('auth') === 'success' && Boolean(params.get('auth_code'));
+    });
     const [preloadingData, setPreloadingData] = useState(false);
     const preloadingRef = useRef(false);
     const skipInitialAuthCheckRef = useRef(false);

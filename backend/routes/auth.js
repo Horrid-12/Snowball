@@ -49,7 +49,7 @@ const clearAuthCookie = (res) => {
 };
 
 const issueAuthToken = (user) => jwt.sign(
-    { id: user.id, username: user.username },
+    { id: user.id, username: user.username, auth_time: Math.floor(Date.now() / 1000) },
     getEnv('JWT_SECRET'),
     {
         expiresIn: '7d',
@@ -221,6 +221,9 @@ router.post('/login', authRateLimit, validate(schemas.login), async (req, res, n
             return res.status(401).json({ error: 'Invalid credentials' });
         }
 
+        if (user.password_enabled === false) {
+            return res.status(401).json({ error: 'Password login is disabled for this account' });
+        }
         const isMatch = await bcrypt.compare(password, user.password);
         if (!isMatch) {
             return res.status(401).json({ error: 'Invalid credentials' });
