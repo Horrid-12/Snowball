@@ -150,6 +150,10 @@ same promotion request, chip rules, and fallback.
   OxygenOS Settings; without it the notification remains a standard ongoing
   notification.
 - OxygenOS 15 and older report API < 36 and therefore use the standard fallback.
+- Promoted notifications must not be colorized, so OxygenOS keeps the card
+  surface, title, and chronometer system-themed. Snowball's lime (running) and
+  coral (paused) accents are applied through the notification accent color and
+  a colored `ProgressStyle` segment (indeterminate for open-ended sessions).
 
 ## Stock Android and standard fallback
 
@@ -164,6 +168,7 @@ Stop actions — identical content, just no OEM surface.
 - `setRequestPromotedOngoing(true)` for active sessions only.
 - `setOngoing(true)`, `contentTitle`, no `RemoteViews`, no colorized/group-summary notification, channel importance `LOW`.
 - Status chip text only for paused clocks (static). Running clocks use the chronometer so the chip keeps counting; text longer than 7 characters is left to the system.
+- `ProgressStyle` with a single colored segment: determinate for targeted sessions, indeterminate for open-ended sessions. The segment uses the running lime or paused coral accent; the card is deliberately not colorized, which would lose promotion.
 - `setDeleteIntent` records dismissal so a demoted update is not re-promoted.
 
 ## JS descriptor contract

@@ -73,9 +73,32 @@ class IslandPlatformTest {
         assertNull(PromotedLiveUpdateAdapter.chipText(spec(clock = "", paused = true)))
     }
 
+    @Test
+    fun `promoted progress carries vivo accents without colorizing the card`() {
+        val running = spec(paused = false, progress = 42)
+        assertEquals(PromotedLiveUpdateAdapter.ACCENT_RUNNING, PromotedLiveUpdateAdapter.accentColor(running))
+        val runningStyle = PromotedLiveUpdateAdapter.progressStyle(running)
+        assertFalse(runningStyle.isProgressIndeterminate())
+        assertEquals(42, runningStyle.getProgress())
+        assertEquals(100, runningStyle.getProgressMax())
+        assertEquals(PromotedLiveUpdateAdapter.ACCENT_RUNNING, runningStyle.getProgressSegments().single().getColor())
+
+        val paused = spec(paused = true, progress = 120)
+        assertEquals(PromotedLiveUpdateAdapter.ACCENT_PAUSED, PromotedLiveUpdateAdapter.accentColor(paused))
+        val pausedStyle = PromotedLiveUpdateAdapter.progressStyle(paused)
+        assertEquals(100, pausedStyle.getProgress())
+        assertEquals(PromotedLiveUpdateAdapter.ACCENT_PAUSED, pausedStyle.getProgressSegments().single().getColor())
+
+        val openEnded = spec(paused = false, progress = null)
+        val openEndedStyle = PromotedLiveUpdateAdapter.progressStyle(openEnded)
+        assertTrue(openEndedStyle.isProgressIndeterminate())
+        assertEquals(1, openEndedStyle.getProgressSegments().size)
+    }
+
     private fun spec(
         clock: String = "1:00",
         paused: Boolean = false,
+        progress: Int? = null,
         operation: Int = IslandActivityPlugin.OP_UPDATE
     ) = IslandNotificationSpec(
         notificationId = 2401,
@@ -86,7 +109,7 @@ class IslandPlatformTest {
         subject = "CS",
         status = if (paused) "Paused" else "Deep Work",
         clock = clock,
-        progress = null,
+        progress = progress,
         paused = paused,
         revision = 1
     )

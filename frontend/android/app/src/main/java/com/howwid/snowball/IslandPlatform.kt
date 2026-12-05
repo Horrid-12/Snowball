@@ -138,6 +138,8 @@ internal open class PromotedLiveUpdateAdapter(
     ): Boolean {
         if (spec.operation == IslandActivityPlugin.OP_END) return false
         if (spec.promotionSuppressed) return false
+        builder.setColor(accentColor(spec))
+        builder.setStyle(progressStyle(spec))
         builder.setRequestPromotedOngoing(true)
         chipText(spec)?.let(builder::setShortCriticalText)
         builder.setDeleteIntent(IslandNotificationActions.dismissIntent(context, spec))
@@ -145,6 +147,33 @@ internal open class PromotedLiveUpdateAdapter(
     }
 
     companion object {
+        // Match the vivo Origin Island accents. Promoted notifications must not
+        // be colorized, so the card surface itself stays system-themed; brand
+        // color is carried by the notification accent and the progress segment.
+        const val ACCENT_RUNNING = 0xFFE5FF64.toInt()
+        const val ACCENT_PAUSED = 0xFFFF795C.toInt()
+
+        fun accentColor(spec: IslandNotificationSpec): Int =
+            if (spec.paused) ACCENT_PAUSED else ACCENT_RUNNING
+
+        fun progressStyle(spec: IslandNotificationSpec): NotificationCompat.ProgressStyle {
+            val style = NotificationCompat.ProgressStyle()
+                .setProgressSegments(
+                    listOf(
+                        NotificationCompat.ProgressStyle.Segment(100).setColor(accentColor(spec))
+                    )
+                )
+            val progress = spec.progress
+            if (progress == null) {
+                // Open-ended sessions have no completion fraction; a single
+                // colored segment styles the indeterminate bar.
+                style.setProgressIndeterminate(true)
+            } else {
+                style.setProgress(progress.coerceIn(0, 100))
+            }
+            return style
+        }
+
         /**
          * Chip text is static, so it is only used for paused clocks; a running
          * clock must stay a chronometer or the chip would freeze at one value.
