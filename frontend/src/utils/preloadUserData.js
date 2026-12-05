@@ -183,7 +183,11 @@ const preloadTimer = async ({ authUser }) => {
 
     if (sessionsRes?.ok) {
         const rawSessions = await sessionsRes.json();
-        const pendingCreates = await db.outbox.where('type').equals('study_session_create').count().catch(() => 0);
+        const pendingCreates = await db.outbox
+            .where('type')
+            .equals('study_session_create')
+            .count()
+            .catch(() => 0);
         const localSessions = pendingCreates > 0 ? safeJson(localStorage.getItem(TIMER_SESSIONS_KEY), []) : [];
         const normalizedSessions = mergeStudySessions(localSessions, rawSessions);
         localStorage.setItem(TIMER_SESSIONS_KEY, JSON.stringify(normalizedSessions));
@@ -198,8 +202,9 @@ const preloadTimer = async ({ authUser }) => {
     if (remoteState) {
         const localStopped = safeJson(localStorage.getItem(TIMER_STOPPED_IDS_KEY), []);
         const remoteStopped = Array.isArray(remoteState.stoppedIds) ? remoteState.stoppedIds : [];
-        const stoppedIds = [...new Set([...remoteStopped, ...(Array.isArray(localStopped) ? localStopped : [])].filter(Boolean))]
-            .slice(0, MAX_STOPPED_IDS);
+        const stoppedIds = [
+            ...new Set([...remoteStopped, ...(Array.isArray(localStopped) ? localStopped : [])].filter(Boolean))
+        ].slice(0, MAX_STOPPED_IDS);
         localStorage.setItem(TIMER_STOPPED_IDS_KEY, JSON.stringify(stoppedIds));
         const stoppedSet = new Set(stoppedIds);
 
@@ -214,7 +219,10 @@ const preloadTimer = async ({ authUser }) => {
             ).filter(Boolean)
         );
         const remoteIds = new Set(remoteActive.map((s) => s.id));
-        const localActive = normalizeActiveTimerSessions(safeJson(localStorage.getItem(TIMER_ACTIVE_KEY), []), stoppedSet);
+        const localActive = normalizeActiveTimerSessions(
+            safeJson(localStorage.getItem(TIMER_ACTIVE_KEY), []),
+            stoppedSet
+        );
         const unseenLocal = localActive.filter((s) => !remoteIds.has(s.id) && uncommittedIds.has(s.id));
         const activeSessions = [...unseenLocal, ...remoteActive].slice(0, MAX_CONCURRENT_TIMERS);
 
@@ -228,7 +236,9 @@ const preloadTimer = async ({ authUser }) => {
         const remoteCustom = Array.isArray(remoteState.customSubjects)
             ? remoteState.customSubjects.filter((s) => typeof s === 'string')
             : [];
-        const customSubjects = [...new Set([...(Array.isArray(localCustom) ? localCustom : []), ...remoteCustom].filter(Boolean))];
+        const customSubjects = [
+            ...new Set([...(Array.isArray(localCustom) ? localCustom : []), ...remoteCustom].filter(Boolean))
+        ];
         localStorage.setItem(TIMER_CUSTOM_SUBJECTS_KEY, JSON.stringify(customSubjects));
 
         const localControls = normalizeTimerControls(safeJson(localStorage.getItem(TIMER_CONTROLS_KEY), {}));
@@ -325,7 +335,12 @@ export const clearUserLocalStorageCaches = () => {
         'snowball_last_used_subject',
         'snowball_tag_colors',
         'snowball_spotify_connected',
-        'snowball_dashboard_cards'
+        'snowball_dashboard_cards',
+        'snowball_default_task_priority',
+        'snowball_default_task_tags',
+        'snowball_default_task_recurring',
+        'snowball_onboarding_progress',
+        'snowball_onboarding_owned_subjects'
     ];
     for (const key of keys) {
         try {

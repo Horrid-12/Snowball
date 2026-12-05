@@ -31,19 +31,30 @@ import { useAppContext } from './context/AppContext.jsx';
 import { useOnline } from './context/OnlineContext.jsx';
 import { db, queueMutation } from './db/db';
 import { desktopUpdateService } from './services/DesktopUpdateService.js';
+import {
+    createInitialOnboardingState,
+    shouldAutoOpenOnboarding,
+    shouldOfferResume
+} from './onboarding/OnboardingConfig.js';
+import { resolveInitialProgress } from './onboarding/services/ProgressPersistence.js';
+import { persistOnboardingState } from './onboarding/services/ConfigurationService.js';
 import { discordPresenceService } from './services/DiscordPresenceService.js';
 import { googleCalendarWatch } from './services/GoogleCalendarWatchService.js';
 import { islandActivityService } from './services/IslandActivityService.js';
 import { notificationService } from './services/NotificationService.js';
 import { syncService } from './services/SyncService.js';
-import { apiFetch, clearSession, hasPersistedSession, initAuthFromStorage, persistSession, setAuthToken, setUserData } from './utils/apiClient.js';
+import {
+    apiFetch,
+    clearSession,
+    hasPersistedSession,
+    initAuthFromStorage,
+    persistSession,
+    setAuthToken,
+    setUserData
+} from './utils/apiClient.js';
 import { getStoredCardPreferences, isCardEffectivelyVisible, saveCardPreferences } from './utils/dashboardCards.js';
 import { applyMonetTheme, generateMonetPalette, loadDynamicStyle, saveDynamicStyle } from './utils/MonetEngine.js';
-import {
-    applyUserProfileLocally,
-    clearUserLocalStorageCaches,
-    preloadAllUserData
-} from './utils/preloadUserData.js';
+import { applyUserProfileLocally, clearUserLocalStorageCaches, preloadAllUserData } from './utils/preloadUserData.js';
 import { calculateProductivityScore, filterTasksForDate, formatLocalDate } from './utils/productivityScore.js';
 import {
     checkSpotifyStatus,
@@ -83,6 +94,7 @@ const loadFriendsPanel = () => import('./components/FriendsPanel.jsx');
 const loadCalendar = () => import('./components/Calendar.jsx');
 const loadCalendarSummaryCard = () => import('./components/CalendarSummaryCard.jsx');
 const loadCalculator = () => import('./components/calculator/CalculatorShell.jsx');
+const loadOnboarding = () => import('./onboarding/OnboardingController.jsx');
 
 const LAZY_CHUNK_LOADERS = [
     loadTaskBoard,
@@ -97,7 +109,8 @@ const LAZY_CHUNK_LOADERS = [
     loadFriendsPanel,
     loadCalendar,
     loadCalendarSummaryCard,
-    loadCalculator
+    loadCalculator,
+    loadOnboarding
 ];
 
 const TaskBoard = React.lazy(loadTaskBoard);
@@ -113,6 +126,7 @@ const FriendsPanel = React.lazy(loadFriendsPanel);
 const Calendar = React.lazy(loadCalendar);
 const CalendarSummaryCard = React.lazy(loadCalendarSummaryCard);
 const CalculatorShell = React.lazy(loadCalculator);
+const OnboardingController = React.lazy(loadOnboarding);
 
 const DynamicColorPlugin = registerPlugin('DynamicColor');
 
@@ -174,6 +188,7 @@ function App() {
     userRef.current = user;
     const [token, setToken] = useState(() => hasPersistedSession());
 
+    // biome-ignore lint/correctness/useExhaustiveDependencies: OAuth landing runs per token change; setters/handlers referenced are stable or defined later in this component
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
         const callback = params.get('auth');
@@ -181,31 +196,149 @@ function App() {
         if (callback === 'success' && code) {
             params.delete('auth_code');
             const query = params.toString();
-            window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+            window.history.replaceState(
+                {},
+                '',
+                `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+            );
             apiFetch('/api/auth/providers/exchange', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ code })
-            }).then(async (response) => {
-                const payload = await response.json().catch(() => ({}));
-                if (!response.ok || !payload.token) throw new Error(payload.error || 'Sign-in code expired');
-                setAuthToken(payload.token);
-                persistSession();
-                setToken(true);
-                const currentParams = new URLSearchParams(window.location.search);
-                currentParams.delete('auth');
-                const currentQuery = currentParams.toString();
-                window.history.replaceState({}, '', `${window.location.pathname}${currentQuery ? `?${currentQuery}` : ''}${window.location.hash}`);
-            }).catch((error) => {
-                console.error('Provider sign-in could not be completed:', error.message);
-                setCheckingAuth(false);
-                params.set('auth', 'error');
-                window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
-                window.dispatchEvent(new CustomEvent('snowball-auth-callback-failed', {
-                    detail: 'Provider sign-in failed. Please try again.'
-                }));
-            });
-        } else if (['linked', 'conflict', 'email_conflict', 'cancelled', 'invalid_state', 'error'].includes(callback) && token) {
+            })
+                .then(async (response) => {
+                    const payload = await response.json().catch(() => ({}));
+                    if (!response.ok || !payload.token) throw new Error(payload.error || 'Sign-in code expired');
+                    setAuthToken(payload.token);
+                    persistSession();
+                    // Seed this session with the exchanging user so a stale
+                    // cached profile from a previous account cannot win the
+                    // race in the auth check below.
+                    if (payload.user?.id) {
+                        setUser(payload.user);
+                        setUserData(payload.user);
+                    }
+                    console.info('[onboarding] OAuth exchange:', {
+                        isNewUser: payload.isNewUser,
+                        hasOnboarding: Boolean(payload.user?.appearance_settings?.onboarding),
+                        createdAt: payload.user?.created_at || null
+                    });
+                    // Decide setup synchronously here instead of relying on
+                    // effect ordering after the auth check loads the user.
+                    // Older exchange responses carry no user object; fetch
+                    // /me now (token already stored) so this path does not
+                    // depend on backend shape or later effect runs.
+                    let exchangeUser = payload.user?.id ? payload.user : null;
+                    if (!exchangeUser) {
+                        try {
+                            const meResponse = await apiFetch('/api/auth/me');
+                            if (meResponse.ok) {
+                                const mePayload = await meResponse.json().catch(() => null);
+                                if (mePayload?.id) exchangeUser = mePayload;
+                            }
+                        } catch {}
+                    }
+                    if (exchangeUser?.id) {
+                        setUser(exchangeUser);
+                        setUserData(exchangeUser);
+                    }
+                    // Fresh-signup detection, belt and braces: backend flag,
+                    // or a created_at within the last day on either user
+                    // shape. A missing backend field (older backend) counts
+                    // as fresh; seeding below still only happens when the
+                    // user has no onboarding object anywhere.
+                    const isRecentTimestamp = (timestamp) => {
+                        const parsed = Date.parse(timestamp || '');
+                        return (
+                            Number.isFinite(parsed) &&
+                            Date.now() - parsed >= 0 &&
+                            Date.now() - parsed < 24 * 60 * 60 * 1000
+                        );
+                    };
+                    const oauthLooksNew =
+                        payload.isNewUser !== false ||
+                        isRecentTimestamp(exchangeUser?.created_at) ||
+                        isRecentTimestamp(payload.user?.created_at);
+                    try {
+                        if (oauthLooksNew) {
+                            sessionStorage.setItem('snowball_oauth_just_signed_up', '1');
+                        } else {
+                            sessionStorage.removeItem('snowball_oauth_just_signed_up');
+                        }
+                    } catch {}
+                    console.info('[onboarding] OAuth exchange user:', {
+                        isNewUser: payload.isNewUser,
+                        oauthLooksNew,
+                        userId: exchangeUser?.id || null,
+                        createdAt: exchangeUser?.created_at || payload.user?.created_at || null,
+                        hasOnboarding: Boolean(exchangeUser?.appearance_settings?.onboarding)
+                    });
+                    if (oauthLooksNew && exchangeUser?.id) {
+                        const progress = resolveInitialProgress(exchangeUser);
+                        console.info('[onboarding] OAuth setup decision:', {
+                            progressStatus: progress?.status || null,
+                            required: progress?.required || false
+                        });
+                        if (shouldAutoOpenOnboarding(progress)) {
+                            autoOpenedOnboardingRef.current = true;
+                            setShowOnboarding(true);
+                        } else if (!progress) {
+                            const onboarding = createInitialOnboardingState();
+                            const appearanceBase =
+                                exchangeUser.appearance_settings &&
+                                typeof exchangeUser.appearance_settings === 'object' &&
+                                !Array.isArray(exchangeUser.appearance_settings)
+                                    ? exchangeUser.appearance_settings
+                                    : {};
+                            const seededUser = {
+                                ...exchangeUser,
+                                appearance_settings: { ...appearanceBase, onboarding }
+                            };
+                            setUser(seededUser);
+                            setUserData(seededUser);
+                            const seedResult = await persistOnboardingState({
+                                user: seededUser,
+                                state: onboarding,
+                                appearanceBase,
+                                onUpdateUser: handleUpdateUser
+                            });
+                            console.info('[onboarding] OAuth client seed:', {
+                                ok: Boolean(seedResult?.ok),
+                                error: seedResult?.error || null
+                            });
+                            autoOpenedOnboardingRef.current = false;
+                            setShowOnboarding(true);
+                        }
+                    }
+                    setToken(true);
+                    const currentParams = new URLSearchParams(window.location.search);
+                    currentParams.delete('auth');
+                    const currentQuery = currentParams.toString();
+                    window.history.replaceState(
+                        {},
+                        '',
+                        `${window.location.pathname}${currentQuery ? `?${currentQuery}` : ''}${window.location.hash}`
+                    );
+                })
+                .catch((error) => {
+                    console.error('Provider sign-in could not be completed:', error.message);
+                    setCheckingAuth(false);
+                    params.set('auth', 'error');
+                    window.history.replaceState(
+                        {},
+                        '',
+                        `${window.location.pathname}?${params.toString()}${window.location.hash}`
+                    );
+                    window.dispatchEvent(
+                        new CustomEvent('snowball-auth-callback-failed', {
+                            detail: 'Provider sign-in failed. Please try again.'
+                        })
+                    );
+                });
+        } else if (
+            ['linked', 'conflict', 'email_conflict', 'cancelled', 'invalid_state', 'error'].includes(callback) &&
+            token
+        ) {
             const messages = {
                 linked: 'Provider linked successfully.',
                 conflict: 'This provider is already linked to another Snowball account.',
@@ -214,13 +347,27 @@ function App() {
                 invalid_state: 'This provider link expired or was already used. Please try again.',
                 error: 'Provider linking failed. Please try again.'
             };
-            try { sessionStorage.setItem('snowball_auth_callback_result', messages[callback]); } catch {}
-            setShowSettings(true);
+            try {
+                sessionStorage.setItem('snowball_auth_callback_result', messages[callback]);
+            } catch {}
+            let returningToOnboarding = false;
+            try {
+                returningToOnboarding = sessionStorage.getItem('snowball_return_to_onboarding') === '1';
+                sessionStorage.removeItem('snowball_return_to_onboarding');
+            } catch {
+                /* storage unavailable */
+            }
+            if (returningToOnboarding) setShowOnboarding(true);
+            else setShowSettings(true);
         }
         if (params.has('auth') && callback !== 'success' && token) {
             params.delete('auth');
             const query = params.toString();
-            window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+            window.history.replaceState(
+                {},
+                '',
+                `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+            );
         }
     }, [token]);
 
@@ -231,6 +378,13 @@ function App() {
             return 'dynamic';
         }
         return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'riff';
+    });
+    const [followSystem, setFollowSystem] = useState(() => {
+        try {
+            return localStorage.getItem('snowball_follow_system') === 'true';
+        } catch {
+            return false;
+        }
     });
 
     const [customColors, setCustomColors] = useState(() => {
@@ -284,6 +438,9 @@ function App() {
     const [spotifyConnected, setSpotifyConnected] = useState(() => getCachedSpotifyStatus());
 
     const [showSettings, setShowSettings] = useState(false);
+    const [showOnboarding, setShowOnboarding] = useState(false);
+    const [resumeDismissed, setResumeDismissed] = useState(false);
+    const autoOpenedOnboardingRef = useRef(false);
     const [showHistory, setShowHistory] = useState(false);
     const [showCalendar, setShowCalendar] = useState(false);
     const [showCalculator, setShowCalculator] = useState(false);
@@ -400,9 +557,7 @@ function App() {
         overduePenalty = 0
     } = productivityScoreData || {};
     const isProductivityLoading =
-        tasksLoading ||
-        (checkingAuth && tasks.length === 0) ||
-        (habitsLoading && (!tasks || tasks.length === 0));
+        tasksLoading || (checkingAuth && tasks.length === 0) || (habitsLoading && (!tasks || tasks.length === 0));
     const remainingTasks = useMemo(() => tasks.filter(isTaskIncomplete).length, [tasks, isTaskIncomplete]);
     const todaysRemainingTasks = useMemo(
         () => todaysTasks.filter(isTaskIncomplete).length,
@@ -643,8 +798,7 @@ function App() {
 
     const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches;
     const isDarkMode = theme === 'dynamic' ? prefersDark : theme === 'dark' || theme === 'shack';
-    const seedAccent =
-        theme === 'custom' ? customColors.accent : systemAccentColor || user?.profile_color || '#0c51de';
+    const seedAccent = theme === 'custom' ? customColors.accent : systemAccentColor || user?.profile_color || '#0c51de';
     const dynamicPalette = useMemo(
         () => (theme === 'dynamic' ? generateMonetPalette(seedAccent, isDarkMode, dynamicStyle) : null),
         [theme, seedAccent, isDarkMode, dynamicStyle]
@@ -720,6 +874,23 @@ function App() {
         saveThemeOverrides(themeOverrides);
     }, [themeOverrides]);
 
+    // "Follow system appearance" swaps only the palette. Structure, intensity,
+    // overrides, and custom colours are left untouched.
+    useEffect(() => {
+        try {
+            localStorage.setItem('snowball_follow_system', followSystem ? 'true' : 'false');
+        } catch {
+            /* storage unavailable */
+        }
+        if (!followSystem || typeof window.matchMedia !== 'function') return undefined;
+
+        const query = window.matchMedia('(prefers-color-scheme: dark)');
+        const apply = () => setTheme(query.matches ? 'dark' : 'riff');
+        apply();
+        query.addEventListener?.('change', apply);
+        return () => query.removeEventListener?.('change', apply);
+    }, [followSystem]);
+
     // Sync dashboard card preferences from authenticated user
     useEffect(() => {
         if (user?.appearance_settings?.dashboard_cards) {
@@ -760,8 +931,19 @@ function App() {
                 setSpotifyConnected(true);
                 notifySpotifyStatusChanged(true);
                 window.history.replaceState({}, document.title, window.location.pathname);
+                // Return to onboarding so the Integrations phase can show the
+                // connected state instead of landing on the dashboard.
+                try {
+                    if (sessionStorage.getItem('snowball_return_to_onboarding') === '1') {
+                        sessionStorage.removeItem('snowball_return_to_onboarding');
+                        setShowOnboarding(true);
+                    }
+                } catch {}
             } else if (spotifyStatusParam === 'error') {
                 window.history.replaceState({}, document.title, window.location.pathname);
+                try {
+                    sessionStorage.removeItem('snowball_return_to_onboarding');
+                } catch {}
             }
         }
         checkSpotifyStatus().then((result) => {
@@ -1412,7 +1594,32 @@ function App() {
     }, [clearLocalCache]);
 
     const handleLogin = useCallback(
-        async (newUser) => {
+        async (newUser, options = {}) => {
+            let resolvedUser = newUser;
+
+            // Registration seeds the onboarding object through the existing
+            // /api/auth/me settings endpoint. OAuth accounts are seeded by the
+            // backend before the callback returns.
+            if (options?.isNewUser && !newUser?.appearance_settings?.onboarding) {
+                const onboarding = createInitialOnboardingState();
+                const appearanceBase =
+                    newUser?.appearance_settings && typeof newUser.appearance_settings === 'object'
+                        ? newUser.appearance_settings
+                        : {};
+                resolvedUser = {
+                    ...newUser,
+                    appearance_settings: { ...appearanceBase, onboarding }
+                };
+                const saved = await persistOnboardingState({
+                    user: resolvedUser,
+                    state: onboarding,
+                    appearanceBase
+                });
+                if (saved.ok && saved.user) {
+                    resolvedUser = { ...resolvedUser, ...saved.user };
+                }
+            }
+
             preloadingRef.current = true;
             isNewLoginRef.current = true;
             skipInitialAuthCheckRef.current = true;
@@ -1420,11 +1627,11 @@ function App() {
             setTasksLoading(true);
             setProfileSyncStatus('ok');
             setProfileSyncMessage('');
-            setUser(newUser);
-            setUserData(newUser);
+            setUser(resolvedUser);
+            setUserData(resolvedUser);
             setToken(true);
             syncService.triggerSync();
-            await runPreload(newUser);
+            await runPreload(resolvedUser);
         },
         [runPreload]
     );
@@ -1448,6 +1655,13 @@ function App() {
             localStorage.removeItem('snowball_theme_preset');
         } catch {
             /* storage unavailable */
+        }
+    }, []);
+
+    const handleFollowSystemChange = useCallback((enabled) => {
+        setFollowSystem(Boolean(enabled));
+        if (enabled && typeof window.matchMedia === 'function') {
+            setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'riff');
         }
     }, []);
 
@@ -1519,6 +1733,149 @@ function App() {
         },
         [user, handleUpdateUser]
     );
+
+    const onboardingProgress = useMemo(() => (user ? resolveInitialProgress(user) : null), [user]);
+
+    // Auto-open only for a setup that is genuinely unfinished. Existing users
+    // have no onboarding object, paused setups show the resume banner instead,
+    // and completed setups never interrupt the app.
+    useEffect(() => {
+        if (!user || preloadingData) return;
+        if (showOnboarding || onboardingProgress) {
+            console.info('[onboarding] auto-open check:', {
+                userId: user.id,
+                progressStatus: onboardingProgress?.status || null,
+                showOnboarding,
+                autoOpened: autoOpenedOnboardingRef.current
+            });
+        }
+        if (shouldAutoOpenOnboarding(onboardingProgress)) {
+            if (!showOnboarding) {
+                autoOpenedOnboardingRef.current = true;
+                setShowOnboarding(true);
+            }
+            return;
+        }
+        // Another device may have completed setup while this session held a
+        // stale cached profile. Only close the auto-opened setup, never a
+        // review the user explicitly started from Settings.
+        if (showOnboarding && autoOpenedOnboardingRef.current) {
+            console.info('[onboarding] auto-open closing setup:', {
+                userId: user.id,
+                progressStatus: onboardingProgress?.status || null
+            });
+            autoOpenedOnboardingRef.current = false;
+            setShowOnboarding(false);
+        }
+    }, [user, preloadingData, showOnboarding, onboardingProgress]);
+
+    // Brand-new OAuth sign-up safety net. The backend seeds onboarding and
+    // the auto-open effect above normally handles it. If that seed never
+    // reaches this session (loaded user has no onboarding object anywhere),
+    // create it here exactly like password registration, then open setup.
+    // Returning accounts whose backend explicitly says isNewUser=false
+    // never get the flag; paused/completed states are left to the
+    // banner / Settings paths.
+    useEffect(() => {
+        if (!user || preloadingData) return;
+        let flag = null;
+        try {
+            flag = sessionStorage.getItem('snowball_oauth_just_signed_up');
+        } catch {
+            return;
+        }
+        if (flag !== '1') return;
+        try {
+            sessionStorage.removeItem('snowball_oauth_just_signed_up');
+        } catch {}
+        // Already open (e.g. seeded directly in the OAuth exchange): the
+        // flag above is consumed so it cannot fire on a later sign-in.
+        if (showOnboarding) return;
+
+        const userIdAtStart = user.id;
+        (async () => {
+            // `user` here can be a stale cached profile from a previous
+            // account in this browser. Re-fetch the session user before
+            // deciding/seeding so setup is created for the account that
+            // actually just signed in via OAuth.
+            let freshUser = user;
+            try {
+                const res = await apiFetch('/api/auth/me');
+                if (res.ok) {
+                    const data = await res.json().catch(() => null);
+                    if (data?.id) freshUser = data;
+                }
+            } catch {
+                /* fall back to the loaded user */
+            }
+
+            const progress = resolveInitialProgress(freshUser);
+            console.info('[onboarding] safety net:', {
+                freshUserId: freshUser.id,
+                currentUserId: userRef.current?.id || null,
+                progressStatus: progress?.status || null
+            });
+            if (shouldAutoOpenOnboarding(progress)) {
+                if (userRef.current?.id === freshUser.id) {
+                    autoOpenedOnboardingRef.current = true;
+                    setShowOnboarding(true);
+                }
+                // Otherwise the auth check is about to load this user and
+                // the main auto-open effect will open setup for it.
+                return;
+            }
+            if (progress) return;
+
+            const onboarding = createInitialOnboardingState();
+            const appearanceBase =
+                freshUser.appearance_settings &&
+                typeof freshUser.appearance_settings === 'object' &&
+                !Array.isArray(freshUser.appearance_settings)
+                    ? freshUser.appearance_settings
+                    : {};
+            await persistOnboardingState({
+                user: { ...freshUser, appearance_settings: { ...appearanceBase, onboarding } },
+                state: onboarding,
+                appearanceBase,
+                onUpdateUser: handleUpdateUser
+            });
+            // The seed itself updates `user`, which re-runs this effect; only
+            // suppress opening if the account changed underneath us.
+            if (userRef.current?.id !== freshUser.id) return;
+            // Not marked auto-opened: the seeding user update may land a
+            // render later, and the auto-open effect must not close this
+            // setup while it catches up.
+            autoOpenedOnboardingRef.current = false;
+            setShowOnboarding(true);
+        })();
+    }, [user, preloadingData, showOnboarding, handleUpdateUser]);
+
+    useEffect(() => {
+        if (!user?.id) return;
+        setResumeDismissed(false);
+    }, [user?.id]);
+
+    const handleOnboardingCardsPreview = useCallback((nextCards) => {
+        if (nextCards && typeof nextCards === 'object') setDashboardCards(nextCards);
+    }, []);
+
+    const handleOnboardingComplete = useCallback(
+        (updatedUser, completedState) => {
+            if (updatedUser) handleUpdateUser(updatedUser);
+            if (completedState?.workspace?.dashboardCards) {
+                setDashboardCards(completedState.workspace.dashboardCards);
+            }
+            autoOpenedOnboardingRef.current = false;
+            setShowOnboarding(false);
+        },
+        [handleUpdateUser]
+    );
+
+    const openOnboardingFromSettings = useCallback(() => {
+        autoOpenedOnboardingRef.current = false;
+        setShowSettings(false);
+        setShowOnboarding(true);
+    }, []);
 
     const showHeatmap = isCardEffectivelyVisible('heatmap', dashboardCards, spotifyConnected);
     const showStats = isCardEffectivelyVisible('stats', dashboardCards, spotifyConnected);
@@ -1605,12 +1962,12 @@ function App() {
                 : showCalculator
                   ? 'calculator'
                   : showTaskComposer
-                  ? 'composer'
-                  : showFriends
-                    ? 'friends-panel'
-                    : isMobile
-                      ? activeTab
-                      : 'dashboard';
+                    ? 'composer'
+                    : showFriends
+                      ? 'friends-panel'
+                      : isMobile
+                        ? activeTab
+                        : 'dashboard';
 
         if (!window.history.state?.snowballRoute) {
             window.history.replaceState({ snowballRoute: 'dashboard' }, '', window.location.pathname);
@@ -2353,13 +2710,16 @@ function App() {
                                             whiteSpace: 'nowrap'
                                         }}
                                     >
-                                        Hi, {user.username}
+                                        Hi,{' '}
+                                        {user.appearance_settings?.onboarding?.profile?.displayName || user.username}
                                     </span>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                         {!isOnline ? (
                                             <>
                                                 <WifiOff size={10} style={{ color: '#ef4444' }} />
-                                                <span style={{ fontSize: '0.6rem', color: '#ef4444', fontWeight: '700' }}>
+                                                <span
+                                                    style={{ fontSize: '0.6rem', color: '#ef4444', fontWeight: '700' }}
+                                                >
                                                     OFFLINE
                                                 </span>
                                             </>
@@ -2384,7 +2744,14 @@ function App() {
                         )}
                     </div>
 
-                    <div style={{ display: 'flex', gap: isMobile ? '0.5rem' : '0.75rem', alignItems: 'center', flexShrink: 0 }}>
+                    <div
+                        style={{
+                            display: 'flex',
+                            gap: isMobile ? '0.5rem' : '0.75rem',
+                            alignItems: 'center',
+                            flexShrink: 0
+                        }}
+                    >
                         {user && (
                             <>
                                 <button
@@ -2503,8 +2870,23 @@ function App() {
                             </span>
                         ) : (
                             <>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', whiteSpace: 'nowrap' }}>
-                                    <span style={{ fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', fontSize: isMobile ? '0.62rem' : '0.7rem', letterSpacing: '0.04em' }}>
+                                <div
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '0.3rem',
+                                        whiteSpace: 'nowrap'
+                                    }}
+                                >
+                                    <span
+                                        style={{
+                                            fontWeight: '600',
+                                            color: 'var(--text-secondary)',
+                                            textTransform: 'uppercase',
+                                            fontSize: isMobile ? '0.62rem' : '0.7rem',
+                                            letterSpacing: '0.04em'
+                                        }}
+                                    >
                                         Tasks
                                     </span>
                                     <strong style={{ color: 'var(--text-primary)', fontWeight: '700' }}>
@@ -2512,21 +2894,66 @@ function App() {
                                     </strong>
                                 </div>
 
-                                <div style={{ width: '1px', height: '12px', background: 'var(--border-color)', flexShrink: 0 }} />
+                                <div
+                                    style={{
+                                        width: '1px',
+                                        height: '12px',
+                                        background: 'var(--border-color)',
+                                        flexShrink: 0
+                                    }}
+                                />
 
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', whiteSpace: 'nowrap' }}>
-                                    <span style={{ fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', fontSize: isMobile ? '0.62rem' : '0.7rem', letterSpacing: '0.04em' }}>
+                                <div
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '0.3rem',
+                                        whiteSpace: 'nowrap'
+                                    }}
+                                >
+                                    <span
+                                        style={{
+                                            fontWeight: '600',
+                                            color: 'var(--text-secondary)',
+                                            textTransform: 'uppercase',
+                                            fontSize: isMobile ? '0.62rem' : '0.7rem',
+                                            letterSpacing: '0.04em'
+                                        }}
+                                    >
                                         Hours
                                     </span>
                                     <strong style={{ color: 'var(--text-primary)', fontWeight: '700' }}>
-                                        {productivityTotals.hoursTaken.toFixed(1)} / {productivityTotals.hoursAllocated.toFixed(1)}h
+                                        {productivityTotals.hoursTaken.toFixed(1)} /{' '}
+                                        {productivityTotals.hoursAllocated.toFixed(1)}h
                                     </strong>
                                 </div>
 
-                                <div style={{ width: '1px', height: '12px', background: 'var(--border-color)', flexShrink: 0 }} />
+                                <div
+                                    style={{
+                                        width: '1px',
+                                        height: '12px',
+                                        background: 'var(--border-color)',
+                                        flexShrink: 0
+                                    }}
+                                />
 
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', whiteSpace: 'nowrap' }}>
-                                    <span style={{ fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', fontSize: isMobile ? '0.62rem' : '0.7rem', letterSpacing: '0.04em' }}>
+                                <div
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '0.3rem',
+                                        whiteSpace: 'nowrap'
+                                    }}
+                                >
+                                    <span
+                                        style={{
+                                            fontWeight: '600',
+                                            color: 'var(--text-secondary)',
+                                            textTransform: 'uppercase',
+                                            fontSize: isMobile ? '0.62rem' : '0.7rem',
+                                            letterSpacing: '0.04em'
+                                        }}
+                                    >
                                         {isMobile ? 'Adj' : 'Adjustments'}
                                     </span>
                                     <span style={{ color: 'var(--success-color, #22c55e)', fontWeight: '700' }}>
@@ -2643,6 +3070,37 @@ function App() {
                     minHeight: '600px'
                 }}
             >
+                {user &&
+                    !preloadingData &&
+                    !showOnboarding &&
+                    !resumeDismissed &&
+                    shouldOfferResume(onboardingProgress) &&
+                    onboardingProgress?.status === 'paused' && (
+                        <div className="onboarding-resume-banner" role="status">
+                            <span>
+                                <strong>Workspace setup is paused.</strong> Pick up where you left off — your progress
+                                is saved.
+                            </span>
+                            <button
+                                type="button"
+                                className="riff-btn riff-btn-primary"
+                                onClick={() => {
+                                    autoOpenedOnboardingRef.current = false;
+                                    setShowOnboarding(true);
+                                }}
+                            >
+                                Resume setup
+                            </button>
+                            <button
+                                type="button"
+                                className="onboarding-resume-dismiss"
+                                aria-label="Dismiss setup reminder"
+                                onClick={() => setResumeDismissed(true)}
+                            >
+                                <X size={16} />
+                            </button>
+                        </div>
+                    )}
                 {showTaskComposer && user && !preloadingData && (
                     <Suspense fallback={<LoadingFallback variant="composer-modal" height="260px" />}>
                         <TaskComposerPanel
@@ -2670,6 +3128,38 @@ function App() {
                 {showCalculator && user && !preloadingData && (
                     <Suspense fallback={<LoadingFallback variant="calculator-modal" height="480px" />}>
                         <CalculatorShell onClose={() => setShowCalculator(false)} />
+                    </Suspense>
+                )}
+
+                {showOnboarding && user && !preloadingData && (
+                    <Suspense fallback={<LoadingFallback variant="settings-modal" height="320px" />}>
+                        <OnboardingController
+                            user={user}
+                            onUpdateUser={handleUpdateUser}
+                            onClose={() => setShowOnboarding(false)}
+                            onComplete={handleOnboardingComplete}
+                            onTaskAdded={handleTaskAdded}
+                            theme={theme}
+                            setTheme={handleThemeChange}
+                            themeStyle={themeStyle}
+                            onThemeStyleChange={handleThemeStyleChange}
+                            visualIntensity={visualIntensity}
+                            onVisualIntensityChange={handleVisualIntensityChange}
+                            customColors={customColors}
+                            setCustomColors={setCustomColors}
+                            themeTokens={resolvedThemeTokens}
+                            onThemeColorChange={handleThemeColorChange}
+                            onResetThemeColor={handleResetThemeColor}
+                            followSystem={followSystem}
+                            onFollowSystemChange={handleFollowSystemChange}
+                            onDashboardCardsPreview={handleOnboardingCardsPreview}
+                            canUseDynamic={isNativeAndroid}
+                            tasks={tasks}
+                            spotifyConnected={spotifyConnected}
+                            onDynamicStyleChange={handleDynamicStyleChange}
+                            onThemePresetChange={setActiveThemePreset}
+                            onImportThemeOverrides={setThemeOverrides}
+                        />
                     </Suspense>
                 )}
 
@@ -2710,6 +3200,7 @@ function App() {
                             profileSyncMessage={profileSyncMessage}
                             setProfileSyncStatus={setProfileSyncStatus}
                             onLogout={logout}
+                            onOpenOnboarding={openOnboardingFromSettings}
                         />
                     </Suspense>
                 )}
@@ -2747,7 +3238,16 @@ function App() {
                         {isMobile ? (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
                                 {activeTab === 'dashboard' && (
-                                    <div style={{ position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)', width: '100%' }}>
+                                    <div
+                                        style={{
+                                            position: 'relative',
+                                            isolation: 'isolate',
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            gap: 'var(--section-gap)',
+                                            width: '100%'
+                                        }}
+                                    >
                                         <ViewStickers />
                                         {(() => {
                                             const showTasks = isCardEffectivelyVisible(
@@ -2765,11 +3265,9 @@ function App() {
                                                 dashboardCards,
                                                 spotifyConnected
                                             );
-                                            const showHeatmapCard = isCardEffectivelyVisible(
-                                                'heatmap',
-                                                dashboardCards,
-                                                spotifyConnected
-                                            ) && !statsOnlyOnStatsTab;
+                                            const showHeatmapCard =
+                                                isCardEffectivelyVisible('heatmap', dashboardCards, spotifyConnected) &&
+                                                !statsOnlyOnStatsTab;
                                             const showSpotify = isCardEffectivelyVisible(
                                                 'spotify',
                                                 dashboardCards,
@@ -2814,7 +3312,11 @@ function App() {
                                                     {/* 5. Remaining dashboard modules */}
                                                     {showHeatmapCard && (
                                                         <ErrorBoundary>
-                                                            <Suspense fallback={<LoadingFallback variant="heatmap" height="300px" />}>
+                                                            <Suspense
+                                                                fallback={
+                                                                    <LoadingFallback variant="heatmap" height="300px" />
+                                                                }
+                                                            >
                                                                 <ActivityHeatmap
                                                                     tasks={tasks}
                                                                     resetOffsetHours={user?.reset_offset_hours ?? 0}
@@ -2839,7 +3341,15 @@ function App() {
                                     </div>
                                 )}
 
-                                <div style={{ position: 'relative', isolation: 'isolate', display: activeTab === 'timer' ? 'flex' : 'none', flexDirection: 'column', width: '100%' }}>
+                                <div
+                                    style={{
+                                        position: 'relative',
+                                        isolation: 'isolate',
+                                        display: activeTab === 'timer' ? 'flex' : 'none',
+                                        flexDirection: 'column',
+                                        width: '100%'
+                                    }}
+                                >
                                     {activeTab === 'timer' && <ViewStickers />}
                                     <ErrorBoundary>
                                         <Suspense fallback={<LoadingFallback variant="timer" />}>
@@ -2852,7 +3362,15 @@ function App() {
                                 </div>
 
                                 {activeTab === 'habits' && (
-                                    <div style={{ position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', width: '100%' }}>
+                                    <div
+                                        style={{
+                                            position: 'relative',
+                                            isolation: 'isolate',
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            width: '100%'
+                                        }}
+                                    >
                                         <ViewStickers />
                                         <ErrorBoundary>
                                             <Suspense fallback={<LoadingFallback variant="habits" />}>
@@ -2863,7 +3381,15 @@ function App() {
                                 )}
 
                                 {activeTab === 'heatmap' && (
-                                    <div style={{ position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', width: '100%' }}>
+                                    <div
+                                        style={{
+                                            position: 'relative',
+                                            isolation: 'isolate',
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            width: '100%'
+                                        }}
+                                    >
                                         <ViewStickers />
                                         <ErrorBoundary>
                                             <Suspense fallback={<LoadingFallback variant="heatmap" height="300px" />}>
@@ -2877,7 +3403,15 @@ function App() {
                                 )}
 
                                 {activeTab === 'friends' && (
-                                    <div style={{ position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column', width: '100%' }}>
+                                    <div
+                                        style={{
+                                            position: 'relative',
+                                            isolation: 'isolate',
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            width: '100%'
+                                        }}
+                                    >
                                         <ViewStickers />
                                         <ErrorBoundary>
                                             <Suspense fallback={<LoadingFallback variant="friends" />}>
@@ -2986,9 +3520,7 @@ function App() {
                                                                     }
                                                                 >
                                                                     <CalendarSummaryCard
-                                                                        onOpenCalendar={() =>
-                                                                            setShowCalendar(true)
-                                                                        }
+                                                                        onOpenCalendar={() => setShowCalendar(true)}
                                                                     />
                                                                 </Suspense>
                                                             </ErrorBoundary>
@@ -3001,14 +3533,18 @@ function App() {
                                                     <>
                                                         {showNotes && (
                                                             <ErrorBoundary>
-                                                                <Suspense fallback={<LoadingFallback variant="notes" />}>
+                                                                <Suspense
+                                                                    fallback={<LoadingFallback variant="notes" />}
+                                                                >
                                                                     <Notes />
                                                                 </Suspense>
                                                             </ErrorBoundary>
                                                         )}
                                                         {showHabits && (
                                                             <ErrorBoundary>
-                                                                <Suspense fallback={<LoadingFallback variant="habits" />}>
+                                                                <Suspense
+                                                                    fallback={<LoadingFallback variant="habits" />}
+                                                                >
                                                                     <HabitTracker />
                                                                 </Suspense>
                                                             </ErrorBoundary>

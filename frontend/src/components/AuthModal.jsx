@@ -28,7 +28,11 @@ const AuthModal = ({ onLogin }) => {
             params.delete('auth');
             params.delete('auth_code');
             const query = params.toString();
-            window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+            window.history.replaceState(
+                {},
+                '',
+                `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+            );
         }
         const handleCallbackFailure = (event) => setError(event.detail || messages.error);
         window.addEventListener('snowball-auth-callback-failed', handleCallbackFailure);
@@ -97,12 +101,19 @@ const AuthModal = ({ onLogin }) => {
 
                 setAuthToken(data.token);
                 persistSession();
-                onLogin(data.user);
+                const createdAtMs = Date.parse(data.user?.created_at || '');
+                const accountIsRecent =
+                    Number.isFinite(createdAtMs) &&
+                    Date.now() - createdAtMs >= 0 &&
+                    Date.now() - createdAtMs < 24 * 60 * 60 * 1000;
+                onLogin(data.user, { isNewUser: data.isNewUser !== false || accountIsRecent });
             } catch (err) {
                 if (err.code === 'native_google_not_configured') {
                     await startBrowserProviderSignIn(provider);
                 } else if (err.code === 'email_conflict') {
-                    setError('That email belongs to a different Snowball account. Sign in with that account, then link Google in Security & Login.');
+                    setError(
+                        'That email belongs to a different Snowball account. Sign in with that account, then link Google in Security & Login.'
+                    );
                     setLoading(false);
                 } else {
                     setError(err.message || 'Google sign-in failed. Please try again.');
@@ -135,7 +146,7 @@ const AuthModal = ({ onLogin }) => {
                     setAuthToken(data.token);
                     persistSession();
                 }
-                onLogin(data.user);
+                onLogin(data.user, { isNewUser: isRegister });
             } else {
                 setError(getApiErrorMessage(data, 'Authentication failed'));
             }

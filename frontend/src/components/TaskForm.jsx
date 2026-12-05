@@ -3,21 +3,46 @@ import { Pin, Lock, Repeat, Calendar, Clock } from 'lucide-react';
 import { getTagColor, loadTagColors, normalizeHexColor, parseTags, saveTagColors, syncTagColorsToServer } from '../utils/tagColors.js';
 import TagColorInput from './TagColorInput.jsx';
 
+const readTaskDefaults = () => {
+    const defaults = { priority: 'Medium', tags: '', recurring: 'none' };
+    try {
+        const priority = localStorage.getItem('snowball_default_task_priority');
+        if (['Low', 'Medium', 'High'].includes(priority)) defaults.priority = priority;
+
+        const recurring = localStorage.getItem('snowball_default_task_recurring');
+        if (['none', 'daily', 'weekly', 'monthly'].includes(recurring)) defaults.recurring = recurring;
+
+        const tags = JSON.parse(localStorage.getItem('snowball_default_task_tags') || '[]');
+        if (Array.isArray(tags)) {
+            defaults.tags = tags
+                .map((tag) => String(tag || '').trim())
+                .filter(Boolean)
+                .join(', ');
+        }
+    } catch {
+        /* malformed or unavailable storage keeps the safe defaults */
+    }
+    return defaults;
+};
+
+const emptyFormData = () => ({
+    title: '',
+    description: '',
+    date: '',
+    time: '',
+    tasksAllocated: 1,
+    tasksCompleted: 0,
+    hoursAllocated: 1.0,
+    priority: 'Medium',
+    tags: '',
+    isPinned: false,
+    isSticky: false,
+    recurring: 'none',
+    ...readTaskDefaults()
+});
+
 const TaskForm = ({ onTaskAdded }) => {
-    const [formData, setFormData] = useState({
-        title: '',
-        description: '',
-        date: '',
-        time: '',
-        tasksAllocated: 1,
-        tasksCompleted: 0,
-        hoursAllocated: 1.0,
-        priority: 'Medium',
-        tags: '',
-        isPinned: false,
-        isSticky: false,
-        recurring: 'none'
-    });
+    const [formData, setFormData] = useState(emptyFormData);
 
     const [loading, setLoading] = useState(false);
     const [tagColors, setTagColors] = useState(() => loadTagColors());
@@ -76,20 +101,7 @@ const TaskForm = ({ onTaskAdded }) => {
                 }
             }
 
-            setFormData({
-                title: '',
-                description: '',
-                date: '',
-                time: '',
-                tasksAllocated: 1,
-                tasksCompleted: 0,
-                hoursAllocated: 1.0,
-                priority: 'Medium',
-                tags: '',
-                isPinned: false,
-                isSticky: false,
-                recurring: 'none'
-            });
+            setFormData(emptyFormData());
         } catch (err) {
             console.error("Failed to create task", err);
         } finally {

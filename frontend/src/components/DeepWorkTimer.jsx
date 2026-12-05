@@ -1,7 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { BookOpen, ChevronDown, ChevronUp, Clock, Edit3, Pause, Play, Plus, RotateCcw, Square, Trash2, X } from 'lucide-react';
+import {
+    BookOpen,
+    ChevronDown,
+    ChevronUp,
+    Clock,
+    Edit3,
+    Pause,
+    Play,
+    Plus,
+    RotateCcw,
+    Square,
+    Trash2,
+    X
+} from 'lucide-react';
 import { apiFetch } from '../utils/apiClient.js';
 import { mergeStudySessions } from '../utils/studySessions.js';
 import { db, queueMutation } from '../db/db';
@@ -13,6 +26,12 @@ const SESSIONS_KEY = 'snowball_study_timer_sessions';
 const ACTIVE_KEY = 'snowball_study_timer_active';
 const CONTROLS_KEY = 'snowball_study_timer_controls';
 const TARGET_KEY = 'snowball_study_timer_target_minutes';
+const TARGET_PRESETS = [15, 25, 45, 60, 90];
+const normalizeTargetMinutes = (value) => {
+    const minutes = Number(value);
+    if (!Number.isFinite(minutes) || minutes <= 0) return 0;
+    return Math.min(240, Math.max(5, Math.round(minutes)));
+};
 const SERVER_SKEW_KEY = 'snowball_server_clock_skew_ms';
 let islandActionOwner = false;
 const STOPPED_IDS_KEY = 'snowball_study_timer_stopped_ids';
@@ -42,7 +61,9 @@ const markUncommittedSession = (sessionId) => {
     try {
         const next = [...new Set([...getUncommittedIds(), sessionId])];
         localStorage.setItem(UNCOMMITTED_KEY, JSON.stringify(next));
-    } catch (_e) { /* ignore */ }
+    } catch (_e) {
+        /* ignore */
+    }
 };
 
 const clearUncommittedSession = (sessionId) => {
@@ -52,27 +73,29 @@ const clearUncommittedSession = (sessionId) => {
         if (set.delete(sessionId)) {
             localStorage.setItem(UNCOMMITTED_KEY, JSON.stringify([...set]));
         }
-    } catch (_e) { /* ignore */ }
+    } catch (_e) {
+        /* ignore */
+    }
 };
 
 const clearAllUncommittedSessions = () => {
     try {
         localStorage.removeItem(UNCOMMITTED_KEY);
-    } catch (_e) { /* ignore */ }
+    } catch (_e) {
+        /* ignore */
+    }
 };
 
 const stableStringify = (value) => JSON.stringify(value || null);
 
 const normalizeSessions = (value) => mergeStudySessions(value, []);
 
-const getActiveSessionId = (s) => (
-    s?.id || (s?.startedAt && s?.subject ? `active_${new Date(s.startedAt).getTime() || 0}_${String(s.subject).trim()}` : null)
-);
+const getActiveSessionId = (s) =>
+    s?.id ||
+    (s?.startedAt && s?.subject ? `active_${new Date(s.startedAt).getTime() || 0}_${String(s.subject).trim()}` : null);
 
 const normalizeActiveSessions = (value) => {
-    const list = Array.isArray(value)
-        ? value
-        : (value?.subject && value?.startedAt ? [value] : []);
+    const list = Array.isArray(value) ? value : value?.subject && value?.startedAt ? [value] : [];
     const now = Date.now();
     return list
         .filter((s) => {
@@ -105,7 +128,9 @@ const markStoppedSessions = (sessionIds = []) => {
     try {
         const next = [...new Set([...ids, ...getStoppedIds()])].slice(0, MAX_STOPPED_IDS);
         localStorage.setItem(STOPPED_IDS_KEY, JSON.stringify(next));
-    } catch (_e) { /* ignore */ }
+    } catch (_e) {
+        /* ignore */
+    }
 };
 
 const filterStoppedSessions = (sessions) => {
@@ -137,13 +162,10 @@ const chooseActiveSessions = (localActive, remoteActive, remoteHasState) => {
 
     // Keep remote sessions + local uncommitted sessions started here that remote hasn't seen yet
     const remoteIds = new Set(remote.map((s) => s.id));
-    const unseenLocal = local.filter((s) => (
-        !remoteIds.has(s.id) &&
-        (uncommitted.has(s.id) || uncommitted.has(getActiveSessionId(s)))
-    ));
-    return unseenLocal.length > 0
-        ? [...unseenLocal, ...remote].slice(0, MAX_CONCURRENT_TIMERS)
-        : remote;
+    const unseenLocal = local.filter(
+        (s) => !remoteIds.has(s.id) && (uncommitted.has(s.id) || uncommitted.has(getActiveSessionId(s)))
+    );
+    return unseenLocal.length > 0 ? [...unseenLocal, ...remote].slice(0, MAX_CONCURRENT_TIMERS) : remote;
 };
 
 const normalizeControls = (value) => {
@@ -190,14 +212,19 @@ const buildTimerState = (sessions, activeSessions, customSubjects, resetAt = nul
 
 // Identical shape on both sides of the "already synced" comparison, so adopting
 // a remote snapshot can be marked as synced instead of echoing it back.
-const serializeTimerState = (activeSessions, customSubjects, controls = {}) => stableStringify({
-    activeSessions: normalizeActiveSessions(activeSessions),
-    customSubjects: Array.isArray(customSubjects) ? customSubjects : [],
-    timerControls: normalizeControls(controls)
-});
+const serializeTimerState = (activeSessions, customSubjects, controls = {}) =>
+    stableStringify({
+        activeSessions: normalizeActiveSessions(activeSessions),
+        customSubjects: Array.isArray(customSubjects) ? customSubjects : [],
+        timerControls: normalizeControls(controls)
+    });
 
 const safeJson = (value, fallback) => {
-    try { return value ? JSON.parse(value) : fallback; } catch (_e) { return fallback; }
+    try {
+        return value ? JSON.parse(value) : fallback;
+    } catch (_e) {
+        return fallback;
+    }
 };
 
 const getStudyDayStart = (date = new Date(), offsetHours = 0) => {
@@ -280,39 +307,81 @@ const SessionEditorModal = ({ sessions, dayStart, dayEnd, subjects, tagColors, o
         const startedAt = new Date(editForm.startedAt).toISOString();
         const endedAt = new Date(editForm.endedAt).toISOString();
         const durationMs = Math.max(0, new Date(endedAt).getTime() - new Date(startedAt).getTime());
-        onUpdate(editingId, { subject: editForm.subject, started_at: startedAt, ended_at: endedAt, duration_ms: durationMs });
+        onUpdate(editingId, {
+            subject: editForm.subject,
+            started_at: startedAt,
+            ended_at: endedAt,
+            duration_ms: durationMs
+        });
         setEditingId(null);
     };
 
     return (
-        <div className="modal-scroll-lock" style={{
-            position: 'fixed', inset: 0, zIndex: 9999,
-            background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 'calc(var(--safe-top) + 1rem) max(1rem, var(--safe-right)) calc(var(--safe-bottom) + 1rem) max(1rem, var(--safe-left))'
-        }} onClick={onClose}>
-            <div onClick={(e) => e.stopPropagation()} style={{
-                background: 'var(--bg-secondary)', borderRadius: '1rem',
-                border: '1px solid var(--border-color)', width: '100%', maxWidth: '480px',
-                maxHeight: '80vh', display: 'flex', flexDirection: 'column', overflow: 'hidden'
-            }}>
-                <div style={{
-                    padding: '1rem 1.25rem', borderBottom: '1px solid var(--border-color)',
-                    display: 'flex', justifyContent: 'space-between', alignItems: 'center'
-                }}>
+        <div
+            className="modal-scroll-lock"
+            style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 9999,
+                background: 'rgba(0,0,0,0.5)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding:
+                    'calc(var(--safe-top) + 1rem) max(1rem, var(--safe-right)) calc(var(--safe-bottom) + 1rem) max(1rem, var(--safe-left))'
+            }}
+            onClick={onClose}
+        >
+            <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                    background: 'var(--bg-secondary)',
+                    borderRadius: '1rem',
+                    border: '1px solid var(--border-color)',
+                    width: '100%',
+                    maxWidth: '480px',
+                    maxHeight: '80vh',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden'
+                }}
+            >
+                <div
+                    style={{
+                        padding: '1rem 1.25rem',
+                        borderBottom: '1px solid var(--border-color)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center'
+                    }}
+                >
                     <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         Today's Sessions
                     </h3>
-                    <button onClick={onClose} style={{
-                        background: 'none', border: 'none', cursor: 'pointer',
-                        color: 'var(--text-secondary)', padding: '0.25rem'
-                    }}>
+                    <button
+                        onClick={onClose}
+                        style={{
+                            background: 'none',
+                            border: 'none',
+                            cursor: 'pointer',
+                            color: 'var(--text-secondary)',
+                            padding: '0.25rem'
+                        }}
+                    >
                         <X size={18} />
                     </button>
                 </div>
 
                 <div style={{ overflowY: 'auto', padding: '0.75rem 1.25rem', flex: 1 }}>
                     {daySessions.length === 0 && (
-                        <div style={{ padding: '2rem 0', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                        <div
+                            style={{
+                                padding: '2rem 0',
+                                textAlign: 'center',
+                                color: 'var(--text-secondary)',
+                                fontSize: '0.85rem'
+                            }}
+                        >
                             No sessions recorded today.
                         </div>
                     )}
@@ -323,90 +392,211 @@ const SessionEditorModal = ({ sessions, dayStart, dayEnd, subjects, tagColors, o
                         const isEditing = editingId === session.id;
 
                         return (
-                            <div key={session.id} style={{
-                                padding: '0.75rem', marginBottom: '0.5rem',
-                                borderRadius: '0.65rem', border: '1px solid var(--border-color)',
-                                background: 'var(--bg-card)'
-                            }}>
+                            <div
+                                key={session.id}
+                                style={{
+                                    padding: '0.75rem',
+                                    marginBottom: '0.5rem',
+                                    borderRadius: '0.65rem',
+                                    border: '1px solid var(--border-color)',
+                                    background: 'var(--bg-card)'
+                                }}
+                            >
                                 {isEditing ? (
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                                        <select value={editForm.subject}
+                                        <select
+                                            value={editForm.subject}
                                             onChange={(e) => setEditForm((p) => ({ ...p, subject: e.target.value }))}
                                             style={{
-                                                padding: '0.5rem', borderRadius: '0.45rem',
+                                                padding: '0.5rem',
+                                                borderRadius: '0.45rem',
                                                 border: '1px solid var(--border-color)',
-                                                background: 'var(--bg-primary)', color: 'var(--text-primary)',
+                                                background: 'var(--bg-primary)',
+                                                color: 'var(--text-primary)',
                                                 fontSize: '0.82rem'
-                                            }}>
-                                            {subjects.map((s) => <option key={s} value={s}>{s}</option>)}
+                                            }}
+                                        >
+                                            {subjects.map((s) => (
+                                                <option key={s} value={s}>
+                                                    {s}
+                                                </option>
+                                            ))}
                                         </select>
-                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', overflow: 'hidden' }}>
-                                            <label style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', minWidth: 0 }}>
+                                        <div
+                                            style={{
+                                                display: 'grid',
+                                                gridTemplateColumns: '1fr 1fr',
+                                                gap: '0.5rem',
+                                                overflow: 'hidden'
+                                            }}
+                                        >
+                                            <label
+                                                style={{
+                                                    fontSize: '0.7rem',
+                                                    color: 'var(--text-secondary)',
+                                                    minWidth: 0
+                                                }}
+                                            >
                                                 Start
-                                                <input type="datetime-local" value={editForm.startedAt}
-                                                    onChange={(e) => setEditForm((p) => ({ ...p, startedAt: e.target.value }))}
+                                                <input
+                                                    type="datetime-local"
+                                                    value={editForm.startedAt}
+                                                    onChange={(e) =>
+                                                        setEditForm((p) => ({ ...p, startedAt: e.target.value }))
+                                                    }
                                                     style={{
-                                                        width: '100%', padding: '0.45rem', borderRadius: '0.45rem',
+                                                        width: '100%',
+                                                        padding: '0.45rem',
+                                                        borderRadius: '0.45rem',
                                                         border: '1px solid var(--border-color)',
-                                                        background: 'var(--bg-primary)', color: 'var(--text-primary)',
-                                                        fontSize: '0.8rem', marginTop: '0.2rem',
-                                                        boxSizing: 'border-box', minWidth: 0
-                                                    }} />
+                                                        background: 'var(--bg-primary)',
+                                                        color: 'var(--text-primary)',
+                                                        fontSize: '0.8rem',
+                                                        marginTop: '0.2rem',
+                                                        boxSizing: 'border-box',
+                                                        minWidth: 0
+                                                    }}
+                                                />
                                             </label>
-                                            <label style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', minWidth: 0 }}>
+                                            <label
+                                                style={{
+                                                    fontSize: '0.7rem',
+                                                    color: 'var(--text-secondary)',
+                                                    minWidth: 0
+                                                }}
+                                            >
                                                 End
-                                                <input type="datetime-local" value={editForm.endedAt}
-                                                    onChange={(e) => setEditForm((p) => ({ ...p, endedAt: e.target.value }))}
+                                                <input
+                                                    type="datetime-local"
+                                                    value={editForm.endedAt}
+                                                    onChange={(e) =>
+                                                        setEditForm((p) => ({ ...p, endedAt: e.target.value }))
+                                                    }
                                                     style={{
-                                                        width: '100%', padding: '0.45rem', borderRadius: '0.45rem',
+                                                        width: '100%',
+                                                        padding: '0.45rem',
+                                                        borderRadius: '0.45rem',
                                                         border: '1px solid var(--border-color)',
-                                                        background: 'var(--bg-primary)', color: 'var(--text-primary)',
-                                                        fontSize: '0.8rem', marginTop: '0.2rem',
-                                                        boxSizing: 'border-box', minWidth: 0
-                                                    }} />
+                                                        background: 'var(--bg-primary)',
+                                                        color: 'var(--text-primary)',
+                                                        fontSize: '0.8rem',
+                                                        marginTop: '0.2rem',
+                                                        boxSizing: 'border-box',
+                                                        minWidth: 0
+                                                    }}
+                                                />
                                             </label>
                                         </div>
                                         <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-                                            <button onClick={() => setEditingId(null)} style={{
-                                                padding: '0.4rem 0.7rem', borderRadius: '0.45rem',
-                                                border: '1px solid var(--border-color)', background: 'transparent',
-                                                color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.78rem'
-                                            }}>Cancel</button>
-                                            <button onClick={saveEdit} style={{
-                                                padding: '0.4rem 0.7rem', borderRadius: '0.45rem',
-                                                border: 'none', background: 'var(--btn-primary-bg)',
-                                                color: 'var(--btn-primary-text)', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600
-                                            }}>Save</button>
+                                            <button
+                                                onClick={() => setEditingId(null)}
+                                                style={{
+                                                    padding: '0.4rem 0.7rem',
+                                                    borderRadius: '0.45rem',
+                                                    border: '1px solid var(--border-color)',
+                                                    background: 'transparent',
+                                                    color: 'var(--text-secondary)',
+                                                    cursor: 'pointer',
+                                                    fontSize: '0.78rem'
+                                                }}
+                                            >
+                                                Cancel
+                                            </button>
+                                            <button
+                                                onClick={saveEdit}
+                                                style={{
+                                                    padding: '0.4rem 0.7rem',
+                                                    borderRadius: '0.45rem',
+                                                    border: 'none',
+                                                    background: 'var(--btn-primary-bg)',
+                                                    color: 'var(--btn-primary-text)',
+                                                    cursor: 'pointer',
+                                                    fontSize: '0.78rem',
+                                                    fontWeight: 600
+                                                }}
+                                            >
+                                                Save
+                                            </button>
                                         </div>
                                     </div>
                                 ) : (
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <div
+                                        style={{
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center'
+                                        }}
+                                    >
                                         <div style={{ minWidth: 0 }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.25rem' }}>
-                                                <span style={{ width: '8px', height: '8px', borderRadius: '999px', background: color, flexShrink: 0 }} />
-                                                <span style={{ fontSize: '0.85rem', fontWeight: 650, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                            <div
+                                                style={{
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: '0.4rem',
+                                                    marginBottom: '0.25rem'
+                                                }}
+                                            >
+                                                <span
+                                                    style={{
+                                                        width: '8px',
+                                                        height: '8px',
+                                                        borderRadius: '999px',
+                                                        background: color,
+                                                        flexShrink: 0
+                                                    }}
+                                                />
+                                                <span
+                                                    style={{
+                                                        fontSize: '0.85rem',
+                                                        fontWeight: 650,
+                                                        color: 'var(--text-primary)',
+                                                        overflow: 'hidden',
+                                                        textOverflow: 'ellipsis',
+                                                        whiteSpace: 'nowrap'
+                                                    }}
+                                                >
                                                     {session.subject}
                                                 </span>
                                             </div>
                                             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                                                {new Date(session.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                {new Date(session.startedAt).toLocaleTimeString([], {
+                                                    hour: '2-digit',
+                                                    minute: '2-digit'
+                                                })}
                                                 {' → '}
-                                                {new Date(session.endedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                {new Date(session.endedAt).toLocaleTimeString([], {
+                                                    hour: '2-digit',
+                                                    minute: '2-digit'
+                                                })}
                                                 {' · '}
                                                 {formatDuration(duration)}
                                             </div>
                                         </div>
                                         <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
-                                            <button onClick={() => startEdit(session)} style={{
-                                                background: 'none', border: 'none', cursor: 'pointer',
-                                                color: 'var(--text-secondary)', padding: '0.3rem'
-                                            }} title="Edit session">
+                                            <button
+                                                onClick={() => startEdit(session)}
+                                                style={{
+                                                    background: 'none',
+                                                    border: 'none',
+                                                    cursor: 'pointer',
+                                                    color: 'var(--text-secondary)',
+                                                    padding: '0.3rem'
+                                                }}
+                                                title="Edit session"
+                                            >
                                                 <Edit3 size={15} />
                                             </button>
-                                            <button onClick={() => onDelete(session.id)} style={{
-                                                background: 'none', border: 'none', cursor: 'pointer',
-                                                color: 'var(--danger-color)', padding: '0.3rem'
-                                            }} title="Delete session">
+                                            <button
+                                                onClick={() => onDelete(session.id)}
+                                                style={{
+                                                    background: 'none',
+                                                    border: 'none',
+                                                    cursor: 'pointer',
+                                                    color: 'var(--danger-color)',
+                                                    padding: '0.3rem'
+                                                }}
+                                                title="Delete session"
+                                            >
                                                 <Trash2 size={15} />
                                             </button>
                                         </div>
@@ -444,54 +634,108 @@ const AddSessionForm = ({ subjects, onAdd, onCancel }) => {
     };
 
     return (
-        <div style={{
-            padding: '0.75rem', borderRadius: '0.65rem',
-            border: '1px solid var(--accent-color)',
-            background: 'var(--bg-card)', display: 'flex', flexDirection: 'column', gap: '0.5rem'
-        }}>
+        <div
+            style={{
+                padding: '0.75rem',
+                borderRadius: '0.65rem',
+                border: '1px solid var(--accent-color)',
+                background: 'var(--bg-card)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.5rem'
+            }}
+        >
             <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)' }}>Add Session</div>
-            <select value={subject} onChange={(e) => setSubject(e.target.value)} style={{
-                padding: '0.5rem', borderRadius: '0.45rem',
-                border: '1px solid var(--border-color)',
-                background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '0.82rem'
-            }}>
-                {subjects.map((s) => <option key={s} value={s}>{s}</option>)}
+            <select
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                style={{
+                    padding: '0.5rem',
+                    borderRadius: '0.45rem',
+                    border: '1px solid var(--border-color)',
+                    background: 'var(--bg-primary)',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.82rem'
+                }}
+            >
+                {subjects.map((s) => (
+                    <option key={s} value={s}>
+                        {s}
+                    </option>
+                ))}
             </select>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', overflow: 'hidden' }}>
                 <label style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', minWidth: 0 }}>
                     Start
-                    <input type="datetime-local" value={startedAt} onChange={(e) => setStartedAt(e.target.value)}
+                    <input
+                        type="datetime-local"
+                        value={startedAt}
+                        onChange={(e) => setStartedAt(e.target.value)}
                         style={{
-                            width: '100%', padding: '0.45rem', borderRadius: '0.45rem',
+                            width: '100%',
+                            padding: '0.45rem',
+                            borderRadius: '0.45rem',
                             border: '1px solid var(--border-color)',
-                            background: 'var(--bg-primary)', color: 'var(--text-primary)',
-                            fontSize: '0.8rem', marginTop: '0.2rem',
-                            boxSizing: 'border-box', minWidth: 0
-                        }} />
+                            background: 'var(--bg-primary)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.8rem',
+                            marginTop: '0.2rem',
+                            boxSizing: 'border-box',
+                            minWidth: 0
+                        }}
+                    />
                 </label>
                 <label style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', minWidth: 0 }}>
                     End
-                    <input type="datetime-local" value={endedAt} onChange={(e) => setEndedAt(e.target.value)}
+                    <input
+                        type="datetime-local"
+                        value={endedAt}
+                        onChange={(e) => setEndedAt(e.target.value)}
                         style={{
-                            width: '100%', padding: '0.45rem', borderRadius: '0.45rem',
+                            width: '100%',
+                            padding: '0.45rem',
+                            borderRadius: '0.45rem',
                             border: '1px solid var(--border-color)',
-                            background: 'var(--bg-primary)', color: 'var(--text-primary)',
-                            fontSize: '0.8rem', marginTop: '0.2rem',
-                            boxSizing: 'border-box', minWidth: 0
-                        }} />
+                            background: 'var(--bg-primary)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.8rem',
+                            marginTop: '0.2rem',
+                            boxSizing: 'border-box',
+                            minWidth: 0
+                        }}
+                    />
                 </label>
             </div>
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-                <button onClick={onCancel} style={{
-                    padding: '0.4rem 0.7rem', borderRadius: '0.45rem',
-                    border: '1px solid var(--border-color)', background: 'transparent',
-                    color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.78rem'
-                }}>Cancel</button>
-                <button onClick={handleAdd} style={{
-                    padding: '0.4rem 0.7rem', borderRadius: '0.45rem',
-                    border: 'none', background: 'var(--btn-primary-bg)',
-                    color: 'var(--btn-primary-text)', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600
-                }}>Add</button>
+                <button
+                    onClick={onCancel}
+                    style={{
+                        padding: '0.4rem 0.7rem',
+                        borderRadius: '0.45rem',
+                        border: '1px solid var(--border-color)',
+                        background: 'transparent',
+                        color: 'var(--text-secondary)',
+                        cursor: 'pointer',
+                        fontSize: '0.78rem'
+                    }}
+                >
+                    Cancel
+                </button>
+                <button
+                    onClick={handleAdd}
+                    style={{
+                        padding: '0.4rem 0.7rem',
+                        borderRadius: '0.45rem',
+                        border: 'none',
+                        background: 'var(--btn-primary-bg)',
+                        color: 'var(--btn-primary-text)',
+                        cursor: 'pointer',
+                        fontSize: '0.78rem',
+                        fontWeight: 600
+                    }}
+                >
+                    Add
+                </button>
             </div>
         </div>
     );
@@ -537,14 +781,13 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         const saved = safeJson(localStorage.getItem(CUSTOM_SUBJECTS_KEY), []);
         return Array.isArray(saved) ? saved.filter((s) => typeof s === 'string') : [];
     });
-    const [timerControls, setTimerControls] = useState(() => normalizeControls(safeJson(localStorage.getItem(CONTROLS_KEY), {})));
+    const [timerControls, setTimerControls] = useState(() =>
+        normalizeControls(safeJson(localStorage.getItem(CONTROLS_KEY), {}))
+    );
     const timerControlsRef = useRef(timerControls);
     const completingRef = useRef(new Set());
     const actionsRef = useRef(null);
-    const [targetMinutes, setTargetMinutes] = useState(() => {
-        const saved = Number(localStorage.getItem(TARGET_KEY));
-        return [15, 25, 45, 60, 90].includes(saved) ? saved : 0;
-    });
+    const [targetMinutes, setTargetMinutes] = useState(() => normalizeTargetMinutes(localStorage.getItem(TARGET_KEY)));
     const [showAddForm, setShowAddForm] = useState(false);
     const [showSessionEditor, setShowSessionEditor] = useState(false);
     const [showAddSubject, setShowAddSubject] = useState(false);
@@ -557,12 +800,12 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         taskSubjects.forEach((s) => {
             counts[s] = (counts[s] || 0) + 1;
         });
-        
+
         const next = [...new Set([...taskSubjects, ...storedSubjects, ...customSubjects])].sort((a, b) => {
             if (counts[b] !== counts[a]) return (counts[b] || 0) - (counts[a] || 0);
             return a.localeCompare(b);
         });
-        
+
         activeSessions.forEach((s) => {
             if (s?.subject && !next.includes(s.subject)) next.unshift(s.subject);
         });
@@ -570,7 +813,8 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     }, [activeSessions, customSubjects, storedSubjects, taskSubjects]);
 
     const [selectedSubject, setSelectedSubject] = useState(() => {
-        const lastUsed = typeof window !== 'undefined' ? window.localStorage.getItem('snowball_last_used_subject') : null;
+        const lastUsed =
+            typeof window !== 'undefined' ? window.localStorage.getItem('snowball_last_used_subject') : null;
         if (lastUsed && subjects.includes(lastUsed)) return lastUsed;
         return subjects[0] || 'Study';
     });
@@ -585,6 +829,30 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         const refreshTagColors = () => setTagColors(loadTagColors());
         window.addEventListener('snowball-tag-colors-changed', refreshTagColors);
         return () => window.removeEventListener('snowball-tag-colors-changed', refreshTagColors);
+    }, []);
+
+    useEffect(() => {
+        const applyTarget = (event) => {
+            const next = normalizeTargetMinutes(event?.detail?.minutes ?? localStorage.getItem(TARGET_KEY));
+            setTargetMinutes(next);
+        };
+        const applySubjects = (event) => {
+            const incoming = Array.isArray(event?.detail?.subjects)
+                ? event.detail.subjects
+                : safeJson(localStorage.getItem(CUSTOM_SUBJECTS_KEY), []);
+            if (!Array.isArray(incoming)) return;
+            const cleaned = incoming.map((subject) => String(subject || '').trim()).filter(Boolean);
+            // The dispatcher (onboarding) sends the authoritative stored
+            // list, including removals — replace instead of unioning, or
+            // deleted setup tags would stick forever.
+            setCustomSubjects(cleaned);
+        };
+        window.addEventListener('snowball-study-target-changed', applyTarget);
+        window.addEventListener('snowball-study-subjects-changed', applySubjects);
+        return () => {
+            window.removeEventListener('snowball-study-target-changed', applyTarget);
+            window.removeEventListener('snowball-study-subjects-changed', applySubjects);
+        };
     }, []);
 
     useEffect(() => {
@@ -614,10 +882,10 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     useEffect(() => {
         const handleStorage = (e) => {
             if (e.key !== null && e.key !== ACTIVE_KEY && e.key !== STOPPED_IDS_KEY) return;
-            const next = filterStoppedSessions(normalizeActiveSessions(safeJson(localStorage.getItem(ACTIVE_KEY), null)));
-            setActiveSessions((prev) => (
-                JSON.stringify(prev) === JSON.stringify(next) ? prev : next
-            ));
+            const next = filterStoppedSessions(
+                normalizeActiveSessions(safeJson(localStorage.getItem(ACTIVE_KEY), null))
+            );
+            setActiveSessions((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
         };
         window.addEventListener('storage', handleStorage);
         return () => window.removeEventListener('storage', handleStorage);
@@ -640,7 +908,9 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
     useEffect(() => {
         mountedRef.current = true;
-        return () => { mountedRef.current = false; };
+        return () => {
+            mountedRef.current = false;
+        };
     }, []);
 
     const toServerTimeMs = useCallback((localMs = Date.now()) => localMs + serverSkewRef.current, []);
@@ -659,7 +929,9 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         serverSkewRef.current = sampleSkew;
         try {
             localStorage.setItem(SERVER_SKEW_KEY, String(Math.round(sampleSkew)));
-        } catch (_e) { /* ignore */ }
+        } catch (_e) {
+            /* ignore */
+        }
         if (mountedRef.current) {
             setNow(Date.now());
         }
@@ -713,8 +985,9 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
             setSessions((current) => {
                 const pendingLocal = current.filter((s) => pendingCreateStarts.has(new Date(s.startedAt).getTime()));
-                const merged = mergeStudySessions(pendingLocal, remoteSessions)
-                    .filter((s) => !pendingDeleteIds.has(s.id));
+                const merged = mergeStudySessions(pendingLocal, remoteSessions).filter(
+                    (s) => !pendingDeleteIds.has(s.id)
+                );
                 return JSON.stringify(current) === JSON.stringify(merged) ? current : merged;
             });
         } catch (_err) {
@@ -722,167 +995,182 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         }
     }, []);
 
-    const applyRemoteTimerState = useCallback((remoteState, remoteSessions = null) => {
-        if (!mountedRef.current) return;
+    const applyRemoteTimerState = useCallback(
+        (remoteState, remoteSessions = null) => {
+            if (!mountedRef.current) return;
 
-        // Learn which sessions were stopped elsewhere before choosing what to show,
-        // so this snapshot is already filtered with the same rule.
-        const remoteStoppedIds = Array.isArray(remoteState?.stoppedIds) ? remoteState.stoppedIds : [];
-        if (remoteStoppedIds.length > 0) markStoppedSessions(remoteStoppedIds);
+            // Learn which sessions were stopped elsewhere before choosing what to show,
+            // so this snapshot is already filtered with the same rule.
+            const remoteStoppedIds = Array.isArray(remoteState?.stoppedIds) ? remoteState.stoppedIds : [];
+            if (remoteStoppedIds.length > 0) markStoppedSessions(remoteStoppedIds);
 
-        const remoteActive = normalizeActiveSessions(
-            remoteState?.activeSessions || (remoteState?.activeSession ? [remoteState.activeSession] : [])
-        );
-        const remoteHasState = remoteState != null;
+            const remoteActive = normalizeActiveSessions(
+                remoteState?.activeSessions || (remoteState?.activeSession ? [remoteState.activeSession] : [])
+            );
+            const remoteHasState = remoteState != null;
 
-        if (remoteSessions) {
-            reconcileRemoteSessions(remoteSessions);
-        }
-
-        if (remoteState?.resetAt) {
-            if (!resetAtRef.current || new Date(remoteState.resetAt) > new Date(resetAtRef.current)) {
-                resetAtRef.current = remoteState.resetAt;
+            if (remoteSessions) {
+                reconcileRemoteSessions(remoteSessions);
             }
-        }
 
-        remoteActive.forEach((s) => {
-            if (s.id) clearUncommittedSession(s.id);
-            const canonical = getActiveSessionId(s);
-            if (canonical) clearUncommittedSession(canonical);
-        });
-
-        const nextActive = chooseActiveSessions(activeSessionsRef.current, remoteActive, remoteHasState);
-        if (JSON.stringify(normalizeActiveSessions(activeSessionsRef.current)) !== JSON.stringify(nextActive)) {
-            activeSessionsRef.current = nextActive;
-            setActiveSessions(nextActive);
-        }
-
-        // Merge remote custom subjects with local ones so they sync across devices
-        const remoteCustom = Array.isArray(remoteState?.customSubjects) ? remoteState.customSubjects : [];
-        const currentCustom = customSubjectsRef.current;
-        const mergedCustom = remoteCustom.length > 0
-            ? [...new Set([...currentCustom, ...remoteCustom])]
-            : currentCustom;
-        if (mergedCustom.length !== currentCustom.length) {
-            customSubjectsRef.current = mergedCustom;
-            setCustomSubjects(mergedCustom);
-        }
-
-        const remoteControls = normalizeControls(remoteState?.timerControls);
-        const currentControls = normalizeControls(timerControlsRef.current);
-        const activeKeySet = new Set(nextActive.flatMap((s) => [s.id, getActiveSessionId(s)].filter(Boolean)));
-        const mergedControls = {};
-        activeKeySet.forEach((id) => {
-            const rem = remoteControls[id];
-            const cur = currentControls[id];
-            if (rem && cur) {
-                const remTs = rem.updatedAt ? new Date(rem.updatedAt).getTime() : NaN;
-                const curTs = cur.updatedAt ? new Date(cur.updatedAt).getTime() : NaN;
-                if (Number.isFinite(remTs) && Number.isFinite(curTs)) {
-                    mergedControls[id] = remTs >= curTs ? rem : cur;
-                } else {
-                    mergedControls[id] = rem;
+            if (remoteState?.resetAt) {
+                if (!resetAtRef.current || new Date(remoteState.resetAt) > new Date(resetAtRef.current)) {
+                    resetAtRef.current = remoteState.resetAt;
                 }
-            } else if (rem || cur) {
-                mergedControls[id] = rem || cur;
             }
-        });
-        if (JSON.stringify(currentControls) !== JSON.stringify(mergedControls)) {
-            timerControlsRef.current = mergedControls;
-            setTimerControls(mergedControls);
-        }
 
-        // Adopted state is marked as synced so adopting a remote snapshot never triggers an echo push
-        if (remoteHasState) {
-            lastSyncedStateRef.current = serializeTimerState(nextActive, mergedCustom, mergedControls);
-        }
-    }, [reconcileRemoteSessions]);
+            remoteActive.forEach((s) => {
+                if (s.id) clearUncommittedSession(s.id);
+                const canonical = getActiveSessionId(s);
+                if (canonical) clearUncommittedSession(canonical);
+            });
+
+            const nextActive = chooseActiveSessions(activeSessionsRef.current, remoteActive, remoteHasState);
+            if (JSON.stringify(normalizeActiveSessions(activeSessionsRef.current)) !== JSON.stringify(nextActive)) {
+                activeSessionsRef.current = nextActive;
+                setActiveSessions(nextActive);
+            }
+
+            // Merge remote custom subjects with local ones so they sync across devices
+            const remoteCustom = Array.isArray(remoteState?.customSubjects) ? remoteState.customSubjects : [];
+            const currentCustom = customSubjectsRef.current;
+            const mergedCustom =
+                remoteCustom.length > 0 ? [...new Set([...currentCustom, ...remoteCustom])] : currentCustom;
+            if (mergedCustom.length !== currentCustom.length) {
+                customSubjectsRef.current = mergedCustom;
+                setCustomSubjects(mergedCustom);
+            }
+
+            const remoteControls = normalizeControls(remoteState?.timerControls);
+            const currentControls = normalizeControls(timerControlsRef.current);
+            const activeKeySet = new Set(nextActive.flatMap((s) => [s.id, getActiveSessionId(s)].filter(Boolean)));
+            const mergedControls = {};
+            activeKeySet.forEach((id) => {
+                const rem = remoteControls[id];
+                const cur = currentControls[id];
+                if (rem && cur) {
+                    const remTs = rem.updatedAt ? new Date(rem.updatedAt).getTime() : NaN;
+                    const curTs = cur.updatedAt ? new Date(cur.updatedAt).getTime() : NaN;
+                    if (Number.isFinite(remTs) && Number.isFinite(curTs)) {
+                        mergedControls[id] = remTs >= curTs ? rem : cur;
+                    } else {
+                        mergedControls[id] = rem;
+                    }
+                } else if (rem || cur) {
+                    mergedControls[id] = rem || cur;
+                }
+            });
+            if (JSON.stringify(currentControls) !== JSON.stringify(mergedControls)) {
+                timerControlsRef.current = mergedControls;
+                setTimerControls(mergedControls);
+            }
+
+            // Adopted state is marked as synced so adopting a remote snapshot never triggers an echo push
+            if (remoteHasState) {
+                lastSyncedStateRef.current = serializeTimerState(nextActive, mergedCustom, mergedControls);
+            }
+        },
+        [reconcileRemoteSessions]
+    );
 
     // Republishes this device's view when it still differs from the server, with
     // a short cooldown so a disagreement can never turn into a request loop.
-    const republishIfDiverged = useCallback(({ bypassCooldown = false } = {}) => {
-        // Only republish if this device has an unpushed local decision
-        if (intentRef.current === pushedIntentRef.current) return;
-        const now = Date.now();
-        if (!bypassCooldown && now - lastPublishRef.current < 3000) return;
-        const serialized = serializeTimerState(activeSessionsRef.current, customSubjectsRef.current, timerControlsRef.current);
-        if (serialized === lastSyncedStateRef.current) return;
-        lastPublishRef.current = now;
-        bumpIntent();
-    }, [bumpIntent]);
+    const republishIfDiverged = useCallback(
+        ({ bypassCooldown = false } = {}) => {
+            // Only republish if this device has an unpushed local decision
+            if (intentRef.current === pushedIntentRef.current) return;
+            const now = Date.now();
+            if (!bypassCooldown && now - lastPublishRef.current < 3000) return;
+            const serialized = serializeTimerState(
+                activeSessionsRef.current,
+                customSubjectsRef.current,
+                timerControlsRef.current
+            );
+            if (serialized === lastSyncedStateRef.current) return;
+            lastPublishRef.current = now;
+            bumpIntent();
+        },
+        [bumpIntent]
+    );
 
-    const pullTimerState = useCallback(async ({ includeSessions = false } = {}) => {
-        const requestedAt = Date.now();
-        let applied = false;
-        try {
-            if (includeSessions) {
-                const reqStartedAt = Date.now();
-                const [profileRes, sessionsRes] = await Promise.all([
-                    apiFetch('/api/auth/me'),
-                    apiFetch('/api/timer/sessions')
-                ]);
-                const reqFinishedAt = Date.now();
-                if (!profileRes.ok) throw new Error(`HTTP ${profileRes.status}`);
-                const profile = await profileRes.json();
-                updateServerClockSkew(profile?.serverNow, reqStartedAt, reqFinishedAt);
+    const pullTimerState = useCallback(
+        async ({ includeSessions = false } = {}) => {
+            const requestedAt = Date.now();
+            let applied = false;
+            try {
+                if (includeSessions) {
+                    const reqStartedAt = Date.now();
+                    const [profileRes, sessionsRes] = await Promise.all([
+                        apiFetch('/api/auth/me'),
+                        apiFetch('/api/timer/sessions')
+                    ]);
+                    const reqFinishedAt = Date.now();
+                    if (!profileRes.ok) throw new Error(`HTTP ${profileRes.status}`);
+                    const profile = await profileRes.json();
+                    updateServerClockSkew(profile?.serverNow, reqStartedAt, reqFinishedAt);
 
-                let remoteSessions = null;
-                if (sessionsRes.ok) {
-                    remoteSessions = normalizeSessions(await sessionsRes.json());
-                    lastSessionsFetchRef.current = Date.now();
-                } else {
-                    // Keep local sessions when the fetch fails — replacing with
-                    // [] would wipe locally recorded history.
-                    console.warn('Failed to load remote sessions: HTTP', sessionsRes.status);
-                }
-
-                // A local start/stop made while this request was in flight is newer
-                // than the snapshot it returns — never let it clobber that change.
-                if (lastLocalChangeRef.current > requestedAt) return false;
-                applyRemoteTimerState(profile?.study_timer_state ?? null, remoteSessions);
-                applied = true;
-            } else {
-                const reqStartedAt = Date.now();
-                const stateRes = await apiFetch('/api/timer/state');
-                const reqFinishedAt = Date.now();
-                if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
-                const payload = await stateRes.json();
-                updateServerClockSkew(payload?.serverNow, reqStartedAt, reqFinishedAt);
-
-                if (lastLocalChangeRef.current > requestedAt) return false;
-                const prevActiveIds = activeSessionsRef.current.map((s) => getActiveSessionId(s)).filter(Boolean);
-                applyRemoteTimerState(payload?.study_timer_state ?? null);
-                applied = true;
-
-                // If an active timer was stopped elsewhere (or our cached completed list is stale),
-                // fetch /api/timer/sessions right away so Today totals converge immediately.
-                const nextActiveIds = new Set(activeSessionsRef.current.map((s) => getActiveSessionId(s)).filter(Boolean));
-                const stoppedRemotely = prevActiveIds.some((id) => !nextActiveIds.has(id));
-                const staleSessions = document.visibilityState === 'visible' && Date.now() - lastSessionsFetchRef.current >= 30000;
-                if (stoppedRemotely || staleSessions) {
-                    const sessionsRes = await apiFetch('/api/timer/sessions');
-                    if (sessionsRes.ok && lastLocalChangeRef.current <= requestedAt) {
-                        const remoteSessions = normalizeSessions(await sessionsRes.json());
+                    let remoteSessions = null;
+                    if (sessionsRes.ok) {
+                        remoteSessions = normalizeSessions(await sessionsRes.json());
                         lastSessionsFetchRef.current = Date.now();
-                        await reconcileRemoteSessions(remoteSessions);
+                    } else {
+                        // Keep local sessions when the fetch fails — replacing with
+                        // [] would wipe locally recorded history.
+                        console.warn('Failed to load remote sessions: HTTP', sessionsRes.status);
+                    }
+
+                    // A local start/stop made while this request was in flight is newer
+                    // than the snapshot it returns — never let it clobber that change.
+                    if (lastLocalChangeRef.current > requestedAt) return false;
+                    applyRemoteTimerState(profile?.study_timer_state ?? null, remoteSessions);
+                    applied = true;
+                } else {
+                    const reqStartedAt = Date.now();
+                    const stateRes = await apiFetch('/api/timer/state');
+                    const reqFinishedAt = Date.now();
+                    if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
+                    const payload = await stateRes.json();
+                    updateServerClockSkew(payload?.serverNow, reqStartedAt, reqFinishedAt);
+
+                    if (lastLocalChangeRef.current > requestedAt) return false;
+                    const prevActiveIds = activeSessionsRef.current.map((s) => getActiveSessionId(s)).filter(Boolean);
+                    applyRemoteTimerState(payload?.study_timer_state ?? null);
+                    applied = true;
+
+                    // If an active timer was stopped elsewhere (or our cached completed list is stale),
+                    // fetch /api/timer/sessions right away so Today totals converge immediately.
+                    const nextActiveIds = new Set(
+                        activeSessionsRef.current.map((s) => getActiveSessionId(s)).filter(Boolean)
+                    );
+                    const stoppedRemotely = prevActiveIds.some((id) => !nextActiveIds.has(id));
+                    const staleSessions =
+                        document.visibilityState === 'visible' && Date.now() - lastSessionsFetchRef.current >= 30000;
+                    if (stoppedRemotely || staleSessions) {
+                        const sessionsRes = await apiFetch('/api/timer/sessions');
+                        if (sessionsRes.ok && lastLocalChangeRef.current <= requestedAt) {
+                            const remoteSessions = normalizeSessions(await sessionsRes.json());
+                            lastSessionsFetchRef.current = Date.now();
+                            await reconcileRemoteSessions(remoteSessions);
+                        }
+                    }
+                }
+            } catch (error) {
+                console.warn('Failed to sync study timer state', error);
+            } finally {
+                if (mountedRef.current) {
+                    const isInitialLoad = !hasLoadedRemoteRef.current;
+                    hasLoadedRemoteRef.current = true;
+                    // Push any local changes made before initial load completed, or
+                    // republish if this device's unpushed intent still diverges.
+                    if (applied || isInitialLoad || intentRef.current !== pushedIntentRef.current) {
+                        republishIfDiverged({ bypassCooldown: isInitialLoad || !applied });
                     }
                 }
             }
-        } catch (error) {
-            console.warn('Failed to sync study timer state', error);
-        } finally {
-            if (mountedRef.current) {
-                const isInitialLoad = !hasLoadedRemoteRef.current;
-                hasLoadedRemoteRef.current = true;
-                // Push any local changes made before initial load completed, or
-                // republish if this device's unpushed intent still diverges.
-                if (applied || isInitialLoad || intentRef.current !== pushedIntentRef.current) {
-                    republishIfDiverged({ bypassCooldown: isInitialLoad || !applied });
-                }
-            }
-        }
-        return applied;
-    }, [applyRemoteTimerState, reconcileRemoteSessions, republishIfDiverged, updateServerClockSkew]);
+            return applied;
+        },
+        [applyRemoteTimerState, reconcileRemoteSessions, republishIfDiverged, updateServerClockSkew]
+    );
 
     useEffect(() => {
         pullTimerState({ includeSessions: true });
@@ -952,23 +1240,37 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             }
         }, 150);
 
-        return () => { if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current); };
-    }, [activeSessions, customSubjects, timerControls, intentSeq, applyRemoteTimerState, toServerTimeMs, updateServerClockSkew]);
+        return () => {
+            if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+        };
+    }, [
+        activeSessions,
+        customSubjects,
+        timerControls,
+        intentSeq,
+        applyRemoteTimerState,
+        toServerTimeMs,
+        updateServerClockSkew
+    ]);
 
     // On unmount, flush any still-pending timer state to the outbox so a stop
     // made right before unmount is never silently dropped.
-    useEffect(() => () => {
-        if (syncTimerRef.current) {
-            window.clearTimeout(syncTimerRef.current);
-            syncTimerRef.current = null;
-        }
-        const pending = pendingPushRef.current;
-        if (pending) {
-            pendingPushRef.current = null;
-            queueMutation('timer_state_update', 'PUT', '/api/auth/me', { study_timer_state: pending })
-                .catch((err) => console.warn('Failed to queue pending timer state on unmount', err));
-        }
-    }, []);
+    useEffect(
+        () => () => {
+            if (syncTimerRef.current) {
+                window.clearTimeout(syncTimerRef.current);
+                syncTimerRef.current = null;
+            }
+            const pending = pendingPushRef.current;
+            if (pending) {
+                pendingPushRef.current = null;
+                queueMutation('timer_state_update', 'PUT', '/api/auth/me', { study_timer_state: pending }).catch(
+                    (err) => console.warn('Failed to queue pending timer state on unmount', err)
+                );
+            }
+        },
+        []
+    );
 
     // Cross-device propagation: other devices may start/stop timers at any time.
     // Without a periodic pull an app left open (or restored from "close all")
@@ -1008,10 +1310,15 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             // app is resumed from recents, so hook the native event too.
             CapacitorApp.addListener('appStateChange', ({ isActive }) => {
                 if (isActive) syncNow();
-            }).then((listener) => {
-                if (cancelled) { listener.remove(); return; }
-                appStateListener = listener;
-            }).catch(() => {});
+            })
+                .then((listener) => {
+                    if (cancelled) {
+                        listener.remove();
+                        return;
+                    }
+                    appStateListener = listener;
+                })
+                .catch(() => {});
         }
 
         return () => {
@@ -1104,23 +1411,40 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             const next = { ...prev };
             needsSplit.forEach((active) => {
                 const id = getActiveSessionId(active);
-                if (next[id]) next[id] = { ...next[id], accumulatedMs: 0, resumedAt: dayStart.toISOString(), updatedAt: splitStamp };
+                if (next[id])
+                    next[id] = {
+                        ...next[id],
+                        accumulatedMs: 0,
+                        resumedAt: dayStart.toISOString(),
+                        updatedAt: splitStamp
+                    };
             });
             return next;
         });
-        setActiveSessions((prev) => prev.map((active) => {
-            if (needsSplit.some((s) => s.id === active.id)) {
-                return { ...active, startedAt: dayStart.toISOString() };
-            }
-            return active;
-        }));
+        setActiveSessions((prev) =>
+            prev.map((active) => {
+                if (needsSplit.some((s) => s.id === active.id)) {
+                    return { ...active, startedAt: dayStart.toISOString() };
+                }
+                return active;
+            })
+        );
         bumpIntent();
     }, [activeSessions, effectiveNow, resetOffsetHours]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const dayStart = useMemo(() => getStudyDayStart(new Date(effectiveNow), resetOffsetHours), [effectiveNow, resetOffsetHours]);
-    const dayEnd = useMemo(() => getNextStudyDayStart(new Date(effectiveNow), resetOffsetHours), [effectiveNow, resetOffsetHours]);
+    const dayStart = useMemo(
+        () => getStudyDayStart(new Date(effectiveNow), resetOffsetHours),
+        [effectiveNow, resetOffsetHours]
+    );
+    const dayEnd = useMemo(
+        () => getNextStudyDayStart(new Date(effectiveNow), resetOffsetHours),
+        [effectiveNow, resetOffsetHours]
+    );
     // eslint-disable-next-line no-unused-vars
-    const _dayKey = useMemo(() => getDayKey(new Date(effectiveNow), resetOffsetHours), [effectiveNow, resetOffsetHours]);
+    const _dayKey = useMemo(
+        () => getDayKey(new Date(effectiveNow), resetOffsetHours),
+        [effectiveNow, resetOffsetHours]
+    );
 
     const totals = useMemo(() => {
         const bySubject = {};
@@ -1134,9 +1458,10 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             const startedAt = new Date(active.startedAt).getTime();
             const dayStartMs = dayStart.getTime();
             const endMs = Math.min(effectiveNow, dayEnd.getTime());
-            const duration = startedAt >= dayStartMs
-                ? getElapsedMs(active, timerControls, endMs)
-                : Math.min(getElapsedMs(active, timerControls, endMs), Math.max(0, endMs - dayStartMs));
+            const duration =
+                startedAt >= dayStartMs
+                    ? getElapsedMs(active, timerControls, endMs)
+                    : Math.min(getElapsedMs(active, timerControls, endMs), Math.max(0, endMs - dayStartMs));
             bySubject[active.subject] = (bySubject[active.subject] || 0) + duration;
         });
 
@@ -1151,14 +1476,16 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     const activeStudyMinutes = Math.floor(totalActiveElapsed / 60000);
 
     useEffect(() => {
-        window.dispatchEvent(new CustomEvent('snowball-study-presence', {
-            detail: {
-                isActive: activeSessions.length > 0,
-                subject: activeSessions[0]?.subject || selectedSubject,
-                totalMinutes: totalStudyMinutes,
-                activeMinutes: activeStudyMinutes
-            }
-        }));
+        window.dispatchEvent(
+            new CustomEvent('snowball-study-presence', {
+                detail: {
+                    isActive: activeSessions.length > 0,
+                    subject: activeSessions[0]?.subject || selectedSubject,
+                    totalMinutes: totalStudyMinutes,
+                    activeMinutes: activeStudyMinutes
+                }
+            })
+        );
     }, [activeSessions, activeStudyMinutes, selectedSubject, totalStudyMinutes]);
 
     const logMomentum = async (durationMs) => {
@@ -1202,15 +1529,21 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             try {
                 const serverSession = await res.json();
                 if (serverSession?.id) {
-                    setSessions((prev) => mergeStudySessions(prev, [{
-                        id: serverSession.id,
-                        subject: serverSession.subject,
-                        startedAt: serverSession.startedAt,
-                        endedAt: serverSession.endedAt,
-                        durationMs: serverSession.durationMs
-                    }]));
+                    setSessions((prev) =>
+                        mergeStudySessions(prev, [
+                            {
+                                id: serverSession.id,
+                                subject: serverSession.subject,
+                                startedAt: serverSession.startedAt,
+                                endedAt: serverSession.endedAt,
+                                durationMs: serverSession.durationMs
+                            }
+                        ])
+                    );
                 }
-            } catch (_parseErr) { /* 204 or non-JSON is fine */ }
+            } catch (_parseErr) {
+                /* 204 or non-JSON is fine */
+            }
         } catch (_error) {
             await queueMutation('study_session_create', 'POST', '/api/timer/sessions', payload);
         } finally {
@@ -1247,14 +1580,24 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         if (!active) return;
         const id = getActiveSessionId(active);
         setTimerControls((prev) => {
-            const control = normalizeControls(prev)[id] || { targetMs: null, accumulatedMs: 0, resumedAt: active.startedAt, paused: false };
+            const control = normalizeControls(prev)[id] || {
+                targetMs: null,
+                accumulatedMs: 0,
+                resumedAt: active.startedAt,
+                paused: false
+            };
             if (control.paused === paused) return prev;
             const serverNowMs = toServerTimeMs();
             const stamp = new Date(serverNowMs).toISOString();
             return {
                 ...prev,
                 [id]: paused
-                    ? { ...control, accumulatedMs: getElapsedMs(active, prev, serverNowMs), paused: true, updatedAt: stamp }
+                    ? {
+                          ...control,
+                          accumulatedMs: getElapsedMs(active, prev, serverNowMs),
+                          paused: true,
+                          updatedAt: stamp
+                      }
                     : { ...control, resumedAt: stamp, paused: false, updatedAt: stamp }
             };
         });
@@ -1308,16 +1651,21 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         if (islandActionOwner) return undefined;
         islandActionOwner = true;
         let handle;
-        islandActivityService.onAction(({ kind, id, action }) => {
-            if (kind !== 'deepWork' || !actionsRef.current) return;
-            const active = id
-                ? activeSessionsRef.current.find((s) => s.id === id || getActiveSessionId(s) === id)
-                : activeSessionsRef.current[0];
-            if (!active) return;
-            if (action === 'pause') actionsRef.current.setTimerPaused(active.id, true);
-            if (action === 'resume') actionsRef.current.setTimerPaused(active.id, false);
-            if (action === 'stop') actionsRef.current.stopTimer(active.id);
-        }).then((listener) => { handle = listener; }).catch(() => {});
+        islandActivityService
+            .onAction(({ kind, id, action }) => {
+                if (kind !== 'deepWork' || !actionsRef.current) return;
+                const active = id
+                    ? activeSessionsRef.current.find((s) => s.id === id || getActiveSessionId(s) === id)
+                    : activeSessionsRef.current[0];
+                if (!active) return;
+                if (action === 'pause') actionsRef.current.setTimerPaused(active.id, true);
+                if (action === 'resume') actionsRef.current.setTimerPaused(active.id, false);
+                if (action === 'stop') actionsRef.current.stopTimer(active.id);
+            })
+            .then((listener) => {
+                handle = listener;
+            })
+            .catch(() => {});
         return () => {
             islandActionOwner = false;
             if (handle) handle.remove();
@@ -1325,7 +1673,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     }, []);
 
     const resetToday = async () => {
-        const confirmed = await nativeConfirm('Reset today\'s study timer totals?');
+        const confirmed = await nativeConfirm("Reset today's study timer totals?");
         if (!confirmed) return;
 
         const idsToStop = activeSessions.flatMap((s) => [s.id, getActiveSessionId(s)].filter(Boolean));
@@ -1343,11 +1691,19 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
         try {
             // Active timers are synced by the shared state path (bumpIntent above);
             // here we only clear the completed sessions for the day.
-            const delRes = await apiFetch(`/api/timer/sessions?from=${encodeURIComponent(fromISO)}&to=${encodeURIComponent(toISO)}`, { method: 'DELETE' });
+            const delRes = await apiFetch(
+                `/api/timer/sessions?from=${encodeURIComponent(fromISO)}&to=${encodeURIComponent(toISO)}`,
+                { method: 'DELETE' }
+            );
             if (!delRes.ok) throw new Error(`DELETE ${delRes.status}`);
         } catch (error) {
             console.warn('Failed to sync timer reset, queueing for later', error);
-            await queueMutation('timer_sessions_delete', 'DELETE', `/api/timer/sessions?from=${encodeURIComponent(fromISO)}&to=${encodeURIComponent(toISO)}`, {});
+            await queueMutation(
+                'timer_sessions_delete',
+                'DELETE',
+                `/api/timer/sessions?from=${encodeURIComponent(fromISO)}&to=${encodeURIComponent(toISO)}`,
+                {}
+            );
         } finally {
             inFlightSessionMutationRef.current = Math.max(0, inFlightSessionMutationRef.current - 1);
         }
@@ -1389,16 +1745,18 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     };
 
     const handleUpdateSession = async (sessionId, updates) => {
-        setSessions((prev) => prev.map((s) => {
-            if (s.id !== sessionId) return s;
-            return {
-                ...s,
-                subject: updates.subject || s.subject,
-                startedAt: updates.started_at || s.startedAt,
-                endedAt: updates.ended_at || s.endedAt,
-                durationMs: updates.duration_ms ?? s.durationMs
-            };
-        }));
+        setSessions((prev) =>
+            prev.map((s) => {
+                if (s.id !== sessionId) return s;
+                return {
+                    ...s,
+                    subject: updates.subject || s.subject,
+                    startedAt: updates.started_at || s.startedAt,
+                    endedAt: updates.ended_at || s.endedAt,
+                    durationMs: updates.duration_ms ?? s.durationMs
+                };
+            })
+        );
         inFlightSessionMutationRef.current += 1;
         try {
             await apiFetch(`/api/timer/sessions/${sessionId}`, {
@@ -1415,21 +1773,33 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
     const topSubjects = [...new Set([...subjects, ...Object.keys(totals.bySubject)])]
         .map((subject) => ({ subject, duration: totals.bySubject[subject] || 0 }))
-        .filter((entry) => entry.duration > 0 || entry.subject === selectedSubject || activeSessions.some((s) => s.subject === entry.subject))
+        .filter(
+            (entry) =>
+                entry.duration > 0 ||
+                entry.subject === selectedSubject ||
+                activeSessions.some((s) => s.subject === entry.subject)
+        )
         .sort((a, b) => b.duration - a.duration);
 
-    const canStartNew = activeSessions.length < MAX_CONCURRENT_TIMERS && !activeSessions.some((s) => s.subject === selectedSubject);
+    const canStartNew =
+        activeSessions.length < MAX_CONCURRENT_TIMERS && !activeSessions.some((s) => s.subject === selectedSubject);
 
     return (
-        <div className="timer-card" style={{
-            background: 'var(--bg-card)',
-            borderRadius: 'var(--radius)',
-            border: '1px solid var(--border-color)',
-            display: 'flex', flexDirection: 'column',
-            position: 'relative', boxSizing: 'border-box',
-            width: '100%', overflow: 'hidden',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
-        }}>
+        <div
+            className="timer-card"
+            style={{
+                background: 'var(--bg-card)',
+                borderRadius: 'var(--radius)',
+                border: '1px solid var(--border-color)',
+                display: 'flex',
+                flexDirection: 'column',
+                position: 'relative',
+                boxSizing: 'border-box',
+                width: '100%',
+                overflow: 'hidden',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
+            }}
+        >
             {/* Header */}
             <div
                 onClick={(event) => {
@@ -1437,40 +1807,87 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                     setIsExpanded(!isExpanded);
                 }}
                 style={{
-                    padding: '0.75rem 1rem', background: 'var(--bg-secondary)',
-                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                    cursor: 'pointer', borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none'
+                    padding: '0.75rem 1rem',
+                    background: 'var(--bg-secondary)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                    borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none'
                 }}
             >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
                     <BookOpen size={16} style={{ color: 'var(--accent-color)', flexShrink: 0 }} />
                     <div style={{ minWidth: 0 }}>
-                        <h3 style={{ margin: 0, fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        <h3
+                            style={{
+                                margin: 0,
+                                fontSize: '0.85rem',
+                                fontWeight: '700',
+                                color: 'var(--text-primary)',
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.04em'
+                            }}
+                        >
                             Study Timer
                         </h3>
                         {!isExpanded && (
-                            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <div
+                                style={{
+                                    fontSize: '0.72rem',
+                                    color: 'var(--text-secondary)',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap'
+                                }}
+                            >
                                 {formatDuration(totals.total)} today
-                                {activeSessions.length > 0 ? ` · ${activeSessions.map((s) => s.subject).join(', ')}` : ''}
+                                {activeSessions.length > 0
+                                    ? ` · ${activeSessions.map((s) => s.subject).join(', ')}`
+                                    : ''}
                             </div>
                         )}
                     </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                    <span style={{ fontSize: '0.72rem', color: activeSessions.length > 0 ? 'var(--accent-color)' : 'var(--text-secondary)', fontWeight: 700 }}>
+                    <span
+                        style={{
+                            fontSize: '0.72rem',
+                            color: activeSessions.length > 0 ? 'var(--accent-color)' : 'var(--text-secondary)',
+                            fontWeight: 700
+                        }}
+                    >
                         {activeSessions.length > 0 ? formatClock(totalActiveElapsed) : formatDuration(totals.total)}
                     </span>
-                    {isExpanded ? <ChevronUp size={16} style={{ color: 'var(--text-secondary)' }} /> : <ChevronDown size={16} style={{ color: 'var(--text-secondary)' }} />}
+                    {isExpanded ? (
+                        <ChevronUp size={16} style={{ color: 'var(--text-secondary)' }} />
+                    ) : (
+                        <ChevronDown size={16} style={{ color: 'var(--text-secondary)' }} />
+                    )}
                 </div>
             </div>
 
             {isExpanded && (
                 <div style={{ padding: '0.9rem 1rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-
                     {/* Subject selector row */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '0.5rem', alignItems: 'center' }}>
+                    <div
+                        style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr auto auto',
+                            gap: '0.5rem',
+                            alignItems: 'center'
+                        }}
+                    >
                         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: 0 }}>
-                            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            <span
+                                style={{
+                                    fontSize: '0.72rem',
+                                    color: 'var(--text-secondary)',
+                                    fontWeight: 700,
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.04em'
+                                }}
+                            >
                                 Subject
                             </span>
                             <select
@@ -1480,27 +1897,43 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                     window.localStorage.setItem('snowball_last_used_subject', event.target.value);
                                 }}
                                 style={{
-                                    width: '100%', minWidth: 0, padding: '0.65rem 0.7rem',
-                                    borderRadius: '0.55rem', border: '1px solid var(--border-color)',
-                                    background: 'var(--bg-card)', color: 'var(--text-primary)',
-                                    fontSize: '0.88rem', fontWeight: 600
+                                    width: '100%',
+                                    minWidth: 0,
+                                    padding: '0.65rem 0.7rem',
+                                    borderRadius: '0.55rem',
+                                    border: '1px solid var(--border-color)',
+                                    background: 'var(--bg-card)',
+                                    color: 'var(--text-primary)',
+                                    fontSize: '0.88rem',
+                                    fontWeight: 600
                                 }}
                             >
                                 {subjects.map((subject) => (
-                                    <option key={subject} value={subject}>{subject}</option>
+                                    <option key={subject} value={subject}>
+                                        {subject}
+                                    </option>
                                 ))}
                             </select>
                         </label>
 
                         {/* Add subject button */}
                         <button
-                            onClick={() => { setShowAddSubject(!showAddSubject); setNewSubjectName(''); }}
+                            onClick={() => {
+                                setShowAddSubject(!showAddSubject);
+                                setNewSubjectName('');
+                            }}
                             style={{
-                                alignSelf: 'end', width: '40px', height: '40px',
-                                borderRadius: '0.55rem', border: '1px solid var(--border-color)',
+                                alignSelf: 'end',
+                                width: '40px',
+                                height: '40px',
+                                borderRadius: '0.55rem',
+                                border: '1px solid var(--border-color)',
                                 background: showAddSubject ? 'var(--accent-color)' : 'var(--bg-card)',
                                 color: showAddSubject ? '#fff' : 'var(--text-secondary)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer'
                             }}
                             title="Add new subject"
                         >
@@ -1512,20 +1945,26 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                             onClick={canStartNew ? startTimer : undefined}
                             disabled={!canStartNew}
                             style={{
-                                alignSelf: 'end', width: '48px', height: '48px',
-                                borderRadius: '999px', border: '1px solid var(--accent-color)',
+                                alignSelf: 'end',
+                                width: '48px',
+                                height: '48px',
+                                borderRadius: '999px',
+                                border: '1px solid var(--accent-color)',
                                 background: canStartNew ? 'var(--accent-color)' : 'var(--bg-card)',
                                 color: canStartNew ? '#ffffff' : 'var(--text-secondary)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
                                 cursor: canStartNew ? 'pointer' : 'not-allowed',
-                                boxShadow: '0 8px 18px rgba(0,0,0,0.16)', opacity: canStartNew ? 1 : 0.5
+                                boxShadow: '0 8px 18px rgba(0,0,0,0.16)',
+                                opacity: canStartNew ? 1 : 0.5
                             }}
                             title={
                                 activeSessions.length >= MAX_CONCURRENT_TIMERS
                                     ? `Max ${MAX_CONCURRENT_TIMERS} timers`
                                     : activeSessions.some((s) => s.subject === selectedSubject)
-                                        ? 'Already timing this subject'
-                                        : 'Start study session'
+                                      ? 'Already timing this subject'
+                                      : 'Start study session'
                             }
                         >
                             <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />
@@ -1534,7 +1973,15 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
                     {/* Optional session target */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        <span
+                            style={{
+                                fontSize: '0.72rem',
+                                color: 'var(--text-secondary)',
+                                fontWeight: 700,
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.04em'
+                            }}
+                        >
                             Target
                         </span>
                         <select
@@ -1545,15 +1992,23 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                 localStorage.setItem(TARGET_KEY, String(minutes));
                             }}
                             style={{
-                                padding: '0.4rem 0.55rem', borderRadius: '0.45rem',
+                                padding: '0.4rem 0.55rem',
+                                borderRadius: '0.45rem',
                                 border: '1px solid var(--border-color)',
-                                background: 'var(--bg-card)', color: 'var(--text-primary)',
-                                fontSize: '0.8rem', fontWeight: 600
+                                background: 'var(--bg-card)',
+                                color: 'var(--text-primary)',
+                                fontSize: '0.8rem',
+                                fontWeight: 600
                             }}
                         >
                             <option value={0}>No limit</option>
-                            {[15, 25, 45, 60, 90].map((minutes) => (
-                                <option key={minutes} value={minutes}>{minutes} min</option>
+                            {(targetMinutes > 0 && !TARGET_PRESETS.includes(targetMinutes)
+                                ? [...TARGET_PRESETS, targetMinutes].sort((a, b) => a - b)
+                                : TARGET_PRESETS
+                            ).map((minutes) => (
+                                <option key={minutes} value={minutes}>
+                                    {minutes} min
+                                </option>
                             ))}
                         </select>
                     </div>
@@ -1565,25 +2020,52 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                 type="text"
                                 value={newSubjectName}
                                 onChange={(e) => setNewSubjectName(e.target.value)}
-                                onKeyDown={(e) => { if (e.key === 'Enter') handleAddSubject(); if (e.key === 'Escape') setShowAddSubject(false); }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleAddSubject();
+                                    if (e.key === 'Escape') setShowAddSubject(false);
+                                }}
                                 placeholder="New subject name..."
                                 autoFocus
                                 style={{
-                                    flex: 1, minWidth: 0, padding: '0.5rem 0.65rem', borderRadius: '0.45rem',
+                                    flex: 1,
+                                    minWidth: 0,
+                                    padding: '0.5rem 0.65rem',
+                                    borderRadius: '0.45rem',
                                     border: '1px solid var(--border-color)',
-                                    background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: '0.82rem'
+                                    background: 'var(--bg-card)',
+                                    color: 'var(--text-primary)',
+                                    fontSize: '0.82rem'
                                 }}
                             />
-                            <button onClick={handleAddSubject} style={{
-                                padding: '0.45rem 0.6rem', borderRadius: '0.45rem',
-                                border: 'none', background: 'var(--btn-primary-bg)',
-                                color: 'var(--btn-primary-text)', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600
-                            }}>Add</button>
-                            <button onClick={() => setShowAddSubject(false)} style={{
-                                padding: '0.45rem 0.6rem', borderRadius: '0.45rem',
-                                border: '1px solid var(--border-color)', background: 'transparent',
-                                color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.78rem'
-                            }}>Cancel</button>
+                            <button
+                                onClick={handleAddSubject}
+                                style={{
+                                    padding: '0.45rem 0.6rem',
+                                    borderRadius: '0.45rem',
+                                    border: 'none',
+                                    background: 'var(--btn-primary-bg)',
+                                    color: 'var(--btn-primary-text)',
+                                    cursor: 'pointer',
+                                    fontSize: '0.78rem',
+                                    fontWeight: 600
+                                }}
+                            >
+                                Add
+                            </button>
+                            <button
+                                onClick={() => setShowAddSubject(false)}
+                                style={{
+                                    padding: '0.45rem 0.6rem',
+                                    borderRadius: '0.45rem',
+                                    border: '1px solid var(--border-color)',
+                                    background: 'transparent',
+                                    color: 'var(--text-secondary)',
+                                    cursor: 'pointer',
+                                    fontSize: '0.78rem'
+                                }}
+                            >
+                                Cancel
+                            </button>
                         </div>
                     )}
 
@@ -1596,22 +2078,74 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                 const remaining = control?.targetMs ? Math.max(0, control.targetMs - elapsed) : null;
                                 const color = getTagColor(active.subject, tagColors);
                                 return (
-                                    <div key={active.id} style={{
-                                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                                        padding: '0.6rem 0.75rem', borderRadius: '0.6rem',
-                                        border: '1px solid var(--accent-color)', background: 'var(--bg-card)'
-                                    }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
-                                            <span style={{ width: '8px', height: '8px', borderRadius: '999px', background: color, flexShrink: 0 }} />
-                                            <span style={{ fontSize: '0.82rem', fontWeight: 650, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <div
+                                        key={active.id}
+                                        style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            padding: '0.6rem 0.75rem',
+                                            borderRadius: '0.6rem',
+                                            border: '1px solid var(--accent-color)',
+                                            background: 'var(--bg-card)'
+                                        }}
+                                    >
+                                        <div
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '0.45rem',
+                                                minWidth: 0
+                                            }}
+                                        >
+                                            <span
+                                                style={{
+                                                    width: '8px',
+                                                    height: '8px',
+                                                    borderRadius: '999px',
+                                                    background: color,
+                                                    flexShrink: 0
+                                                }}
+                                            />
+                                            <span
+                                                style={{
+                                                    fontSize: '0.82rem',
+                                                    fontWeight: 650,
+                                                    color: 'var(--text-primary)',
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis',
+                                                    whiteSpace: 'nowrap'
+                                                }}
+                                            >
                                                 {active.subject}
                                             </span>
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
-                                            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-color)', fontVariantNumeric: 'tabular-nums' }}>
+                                        <div
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '0.5rem',
+                                                flexShrink: 0
+                                            }}
+                                        >
+                                            <span
+                                                style={{
+                                                    fontSize: '0.85rem',
+                                                    fontWeight: 700,
+                                                    color: 'var(--accent-color)',
+                                                    fontVariantNumeric: 'tabular-nums'
+                                                }}
+                                            >
                                                 {formatClock(elapsed)}
                                                 {remaining !== null && (
-                                                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', marginLeft: '0.35rem' }}>
+                                                    <span
+                                                        style={{
+                                                            fontSize: '0.7rem',
+                                                            fontWeight: 600,
+                                                            color: 'var(--text-secondary)',
+                                                            marginLeft: '0.35rem'
+                                                        }}
+                                                    >
                                                         / {formatClock(remaining)} left
                                                     </span>
                                                 )}
@@ -1619,24 +2153,38 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                             <button
                                                 onClick={() => togglePauseTimer(active.id)}
                                                 style={{
-                                                    width: '32px', height: '32px', borderRadius: '999px',
+                                                    width: '32px',
+                                                    height: '32px',
+                                                    borderRadius: '999px',
                                                     border: '1px solid var(--accent-color)',
-                                                    background: 'var(--bg-card)', color: 'var(--accent-color)',
-                                                    display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
+                                                    background: 'var(--bg-card)',
+                                                    color: 'var(--accent-color)',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    cursor: 'pointer'
                                                 }}
                                                 title={control?.paused ? 'Resume this timer' : 'Pause this timer'}
                                             >
-                                                {control?.paused
-                                                    ? <Play size={13} fill="currentColor" />
-                                                    : <Pause size={13} fill="currentColor" />}
+                                                {control?.paused ? (
+                                                    <Play size={13} fill="currentColor" />
+                                                ) : (
+                                                    <Pause size={13} fill="currentColor" />
+                                                )}
                                             </button>
                                             <button
                                                 onClick={() => stopTimer(active.id)}
                                                 style={{
-                                                    width: '32px', height: '32px', borderRadius: '999px',
+                                                    width: '32px',
+                                                    height: '32px',
+                                                    borderRadius: '999px',
                                                     border: '1px solid var(--accent-color)',
-                                                    background: 'var(--bg-card)', color: 'var(--accent-color)',
-                                                    display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
+                                                    background: 'var(--bg-card)',
+                                                    color: 'var(--accent-color)',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    cursor: 'pointer'
                                                 }}
                                                 title="Stop this timer"
                                             >
@@ -1651,19 +2199,64 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
                     {/* Today / Active stat cards */}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
-                        <div style={{ padding: '0.75rem', borderRadius: '0.75rem', background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-secondary)', fontSize: '0.72rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                        <div
+                            style={{
+                                padding: '0.75rem',
+                                borderRadius: '0.75rem',
+                                background: 'var(--bg-card)',
+                                border: '1px solid var(--border-color)'
+                            }}
+                        >
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                    color: 'var(--text-secondary)',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    marginBottom: '0.35rem'
+                                }}
+                            >
                                 <Clock size={13} /> Today
                             </div>
-                            <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                            <div
+                                style={{
+                                    fontSize: '1.45rem',
+                                    fontWeight: 800,
+                                    color: 'var(--text-primary)',
+                                    fontVariantNumeric: 'tabular-nums'
+                                }}
+                            >
                                 {formatClock(totals.total)}
                             </div>
                         </div>
-                        <div style={{ padding: '0.75rem', borderRadius: '0.75rem', background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
-                            <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                        <div
+                            style={{
+                                padding: '0.75rem',
+                                borderRadius: '0.75rem',
+                                background: 'var(--bg-card)',
+                                border: '1px solid var(--border-color)'
+                            }}
+                        >
+                            <div
+                                style={{
+                                    color: 'var(--text-secondary)',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    marginBottom: '0.35rem'
+                                }}
+                            >
                                 Active ({activeSessions.length})
                             </div>
-                            <div style={{ fontSize: '1.45rem', fontWeight: 800, color: activeSessions.length > 0 ? 'var(--accent-color)' : 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                            <div
+                                style={{
+                                    fontSize: '1.45rem',
+                                    fontWeight: 800,
+                                    color: activeSessions.length > 0 ? 'var(--accent-color)' : 'var(--text-primary)',
+                                    fontVariantNumeric: 'tabular-nums'
+                                }}
+                            >
                                 {formatClock(totalActiveElapsed)}
                             </div>
                         </div>
@@ -1671,21 +2264,54 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
                     {/* Subject totals */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
-                            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        <div
+                            style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '0.75rem'
+                            }}
+                        >
+                            <span
+                                style={{
+                                    fontSize: '0.72rem',
+                                    color: 'var(--text-secondary)',
+                                    fontWeight: 700,
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.04em'
+                                }}
+                            >
                                 Subject Totals
                             </span>
                             <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-                                <button onClick={() => setShowAddForm(!showAddForm)} style={{
-                                    background: 'none', border: 'none', cursor: 'pointer',
-                                    color: 'var(--accent-color)', padding: '0.2rem', display: 'flex', alignItems: 'center'
-                                }} title="Add manual session">
+                                <button
+                                    onClick={() => setShowAddForm(!showAddForm)}
+                                    style={{
+                                        background: 'none',
+                                        border: 'none',
+                                        cursor: 'pointer',
+                                        color: 'var(--accent-color)',
+                                        padding: '0.2rem',
+                                        display: 'flex',
+                                        alignItems: 'center'
+                                    }}
+                                    title="Add manual session"
+                                >
                                     <Plus size={16} />
                                 </button>
-                                <button onClick={() => setShowSessionEditor(true)} style={{
-                                    background: 'none', border: 'none', cursor: 'pointer',
-                                    color: 'var(--text-secondary)', padding: '0.2rem', display: 'flex', alignItems: 'center'
-                                }} title="Edit sessions">
+                                <button
+                                    onClick={() => setShowSessionEditor(true)}
+                                    style={{
+                                        background: 'none',
+                                        border: 'none',
+                                        cursor: 'pointer',
+                                        color: 'var(--text-secondary)',
+                                        padding: '0.2rem',
+                                        display: 'flex',
+                                        alignItems: 'center'
+                                    }}
+                                    title="Edit sessions"
+                                >
                                     <Edit3 size={14} />
                                 </button>
                             </div>
@@ -1701,27 +2327,86 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
 
                         {topSubjects.slice(0, 6).map(({ subject, duration }) => {
                             const color = getTagColor(subject, tagColors);
-                            const width = totals.total > 0 && duration > 0 ? `${Math.max(4, (duration / totals.total) * 100)}%` : '0%';
+                            const width =
+                                totals.total > 0 && duration > 0
+                                    ? `${Math.max(4, (duration / totals.total) * 100)}%`
+                                    : '0%';
                             return (
                                 <div key={subject} style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', fontSize: '0.8rem' }}>
-                                        <span style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, color: 'var(--text-primary)', fontWeight: 650 }}>
-                                            <span style={{ width: '10px', height: '10px', borderRadius: '999px', background: color, flexShrink: 0 }} />
-                                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subject}</span>
+                                    <div
+                                        style={{
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            gap: '0.75rem',
+                                            fontSize: '0.8rem'
+                                        }}
+                                    >
+                                        <span
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '0.45rem',
+                                                minWidth: 0,
+                                                color: 'var(--text-primary)',
+                                                fontWeight: 650
+                                            }}
+                                        >
+                                            <span
+                                                style={{
+                                                    width: '10px',
+                                                    height: '10px',
+                                                    borderRadius: '999px',
+                                                    background: color,
+                                                    flexShrink: 0
+                                                }}
+                                            />
+                                            <span
+                                                style={{
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis',
+                                                    whiteSpace: 'nowrap'
+                                                }}
+                                            >
+                                                {subject}
+                                            </span>
                                         </span>
-                                        <span style={{ color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                                        <span
+                                            style={{
+                                                color: 'var(--text-secondary)',
+                                                fontVariantNumeric: 'tabular-nums',
+                                                flexShrink: 0
+                                            }}
+                                        >
                                             {formatDuration(duration)}
                                         </span>
                                     </div>
-                                    <div style={{ height: '6px', borderRadius: '999px', background: 'var(--heatmap-empty)', overflow: 'hidden' }}>
-                                        <div style={{ width, height: '100%', borderRadius: '999px', background: color }} />
+                                    <div
+                                        style={{
+                                            height: '6px',
+                                            borderRadius: '999px',
+                                            background: 'var(--heatmap-empty)',
+                                            overflow: 'hidden'
+                                        }}
+                                    >
+                                        <div
+                                            style={{ width, height: '100%', borderRadius: '999px', background: color }}
+                                        />
                                     </div>
                                 </div>
                             );
                         })}
 
                         {topSubjects.length === 0 && (
-                            <div style={{ padding: '0.85rem', borderRadius: '0.75rem', background: 'var(--bg-card)', color: 'var(--text-secondary)', fontSize: '0.8rem', textAlign: 'center' }}>
+                            <div
+                                style={{
+                                    padding: '0.85rem',
+                                    borderRadius: '0.75rem',
+                                    background: 'var(--bg-card)',
+                                    color: 'var(--text-secondary)',
+                                    fontSize: '0.8rem',
+                                    textAlign: 'center'
+                                }}
+                            >
                                 Pick a task tag as your subject and start studying.
                             </div>
                         )}
@@ -1730,10 +2415,18 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                     <button
                         onClick={resetToday}
                         style={{
-                            alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                            padding: '0.45rem 0.65rem', borderRadius: '0.55rem',
-                            border: '1px solid var(--border-color)', background: 'transparent',
-                            color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 650
+                            alignSelf: 'flex-start',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            padding: '0.45rem 0.65rem',
+                            borderRadius: '0.55rem',
+                            border: '1px solid var(--border-color)',
+                            background: 'transparent',
+                            color: 'var(--text-secondary)',
+                            cursor: 'pointer',
+                            fontSize: '0.78rem',
+                            fontWeight: 650
                         }}
                     >
                         <RotateCcw size={14} />

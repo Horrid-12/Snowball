@@ -114,6 +114,7 @@ const mapAuthUser = (user) => ({
     id: user.id,
     username: user.username,
     email: user.email,
+    created_at: user.created_at ?? null,
     reset_offset_hours: user.reset_offset_hours,
     timezone_offset_minutes: user.timezone_offset_minutes,
     penalty_buffer_hours: user.penalty_buffer_hours ?? 3,
@@ -130,9 +131,60 @@ const redirectResult = (res, result, returnTo = null) => {
 
 const logAudit = (args) => recordAudit(supabase, args);
 
+const seedOnboardingForNewAccount = async (userId) => {
+    const now = new Date().toISOString();
+    const onboarding = {
+        version: 1,
+        required: true,
+        status: 'in_progress',
+        startedAt: now,
+        updatedAt: now,
+        completedAt: null,
+        pausedAt: null,
+        currentPhase: 'profile',
+        completedPhases: [],
+        skippedPhases: []
+    };
+    try {
+        const { data: existing, error: readError } = await supabase
+            .from('users')
+            .select('appearance_settings')
+            .eq('id', userId)
+            .maybeSingle();
+        if (readError) throw readError;
+        const base =
+            existing?.appearance_settings &&
+            typeof existing.appearance_settings === 'object' &&
+            !Array.isArray(existing.appearance_settings)
+                ? existing.appearance_settings
+                : {};
+        const { data: updated, error } = await supabase
+            .from('users')
+            .update({ appearance_settings: { ...base, onboarding } })
+            .eq('id', userId)
+            .select('id');
+        if (error) throw error;
+        if (!updated?.length) throw new Error('Seed update matched no user row');
+    } catch (error) {
+        // Onboarding is optional metadata. A missing/mismatched column must not
+        // block a successful OAuth sign-in.
+        console.warn('Could not seed onboarding for OAuth account:', error?.message || error);
+    }
+};
+
+// A provider sign-in only counts as a fresh sign-up when both the account and
+// its provider identity were created very recently. The frontend uses this to
+// seed/open first-time setup without interrupting long-standing accounts that
+// simply have no onboarding object yet.
+const NEW_OAUTH_ACCOUNT_WINDOW_MS = 24 * 60 * 60 * 1000;
+const isWithinNewAccountWindow = (timestamp, now = Date.now()) => {
+    const parsed = Date.parse(timestamp || '');
+    return Number.isFinite(parsed) && now - parsed >= 0 && now - parsed < NEW_OAUTH_ACCOUNT_WINDOW_MS;
+};
+
 const resolveProviderUser = async (provider, identityDetails) => {
     const identity = await findIdentity(supabase, provider, identityDetails.providerUserId);
-    if (identity) return identity.user_id;
+    if (identity) return { userId: identity.user_id, isNewUser: false };
 
     const emailOwner = await findUserByEmail(supabase, identityDetails.email);
     if (emailOwner) {
@@ -152,8 +204,9 @@ const resolveProviderUser = async (provider, identityDetails) => {
         username,
         email: identityDetails.email
     });
+    await seedOnboardingForNewAccount(userId);
     await logAudit({ userId, provider, eventType: 'oauth_account_created' });
-    return userId;
+    return { userId, isNewUser: true };
 };
 
 const createState = async ({ provider, intent, userId, returnTo }) => {
@@ -258,15 +311,14 @@ const exchangeSupabaseCode = async (code, state, provider, config) => {
     return extractProviderIdentity(data.user, provider);
 };
 
-const getGoogleNativeAudiences = () =>
-    [
-        ...new Set(
-            [env('GOOGLE_SIGN_IN_WEB_CLIENT_IDS'), env('GOOGLE_WEB_CLIENT_ID')]
-                .flatMap((value) => String(value || '').split(','))
-                .map((value) => value.trim())
-                .filter(Boolean)
-        )
-    ];
+const getGoogleNativeAudiences = () => [
+    ...new Set(
+        [env('GOOGLE_SIGN_IN_WEB_CLIENT_IDS'), env('GOOGLE_WEB_CLIENT_ID')]
+            .flatMap((value) => String(value || '').split(','))
+            .map((value) => value.trim())
+            .filter(Boolean)
+    )
+];
 
 const verifyGoogleNativeIdToken = async (idToken, nonce) => {
     const audiences = getGoogleNativeAudiences();
@@ -323,7 +375,7 @@ router.get('/:provider/callback', callbackLimiter, async (req, res) => {
             return redirectResult(res, 'linked', state.return_to);
         }
 
-        const userId = await resolveProviderUser(provider, identityDetails);
+        const { userId } = await resolveProviderUser(provider, identityDetails);
 
         const { data: user, error } = await supabase.from('users').select('id, username').eq('id', userId).single();
         if (error || !user) throw new Error('Snowball account could not be loaded');
@@ -364,14 +416,14 @@ router.post('/google/native', startLimiter, async (req, res) => {
 
     try {
         const identityDetails = await verifyGoogleNativeIdToken(idToken, nonce);
-        const userId = await resolveProviderUser('google', identityDetails);
+        const { userId, isNewUser } = await resolveProviderUser('google', identityDetails);
         const { data: user, error } = await supabase.from('users').select('*').eq('id', userId).single();
         if (error || !user) throw new Error('Snowball account could not be loaded');
 
         const token = issueAuthToken(user);
         setAuthCookie(res, token);
         await logAudit({ userId, provider: 'google', eventType: 'oauth_login_succeeded', metadata: { native: true } });
-        return res.json({ token, user: mapAuthUser(user) });
+        return res.json({ token, isNewUser, user: mapAuthUser(user) });
     } catch (error) {
         await logAudit({ provider: 'google', eventType: 'oauth_callback_failed', metadata: { native: true } });
         const uniqueViolation = isUniqueViolation(error);
@@ -397,15 +449,48 @@ router.post('/exchange', startLimiter, async (req, res) => {
         if (error) throw error;
         const userId = Array.isArray(data) ? data[0] : data;
         if (!userId) return jsonError(res, 401, 'Invalid or expired sign-in code');
-        const { data: user, error: userError } = await supabase
-            .from('users')
-            .select('id, username')
-            .eq('id', userId)
-            .single();
+        const { data: user, error: userError } = await supabase.from('users').select('*').eq('id', userId).single();
         if (userError || !user) return jsonError(res, 401, 'Snowball account is unavailable');
         const token = issueAuthToken(user);
         setAuthCookie(res, token);
-        res.json({ token });
+        // The result code only carries the user id, so derive "just signed
+        // up" here. No single timestamp is trusted (RPC-created rows may
+        // carry nulls depending on column defaults), so any of these counts
+        // as fresh: provider identity created in the last day, account
+        // created in the last day, account-creation audit event in the last
+        // day, or identity+account timestamps within 5 minutes of each
+        // other (created together by the OAuth RPC; linked-later
+        // identities are far apart from the account).
+        let isNewUser = false;
+        try {
+            const { data: identities } = await supabase
+                .from('auth_identities')
+                .select('created_at')
+                .eq('user_id', user.id);
+            const identityTimes = (identities || [])
+                .map((identity) => Date.parse(identity.created_at || ''))
+                .filter((value) => Number.isFinite(value));
+            const accountTime = Date.parse(user.created_at || '');
+            isNewUser =
+                identityTimes.some((value) => isWithinNewAccountWindow(new Date(value).toISOString())) ||
+                isWithinNewAccountWindow(user.created_at) ||
+                (Number.isFinite(accountTime) &&
+                    identityTimes.some((value) => Math.abs(value - accountTime) < 5 * 60 * 1000));
+            if (!isNewUser) {
+                const { data: auditEvent } = await supabase
+                    .from('auth_audit_events')
+                    .select('created_at')
+                    .eq('user_id', user.id)
+                    .eq('event_type', 'oauth_account_created')
+                    .order('created_at', { ascending: false })
+                    .limit(1)
+                    .maybeSingle();
+                isNewUser = isWithinNewAccountWindow(auditEvent?.created_at);
+            }
+        } catch {
+            isNewUser = false;
+        }
+        res.json({ token, isNewUser, user: mapAuthUser(user) });
     } catch {
         return jsonError(res, 500, 'Could not complete provider sign-in');
     }

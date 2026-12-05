@@ -91,6 +91,15 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
     }, [sortMode]);
 
     React.useEffect(() => {
+        const applySort = (event) => {
+            const next = event?.detail?.sort;
+            if (next === 'manual' || next === 'day') setSortMode(next);
+        };
+        window.addEventListener('snowball-task-sort-changed', applySort);
+        return () => window.removeEventListener('snowball-task-sort-changed', applySort);
+    }, []);
+
+    React.useEffect(() => {
         const syncTagColors = () => setTagColors(loadTagColors());
         window.addEventListener('snowball-tag-colors-changed', syncTagColors);
         window.addEventListener('storage', syncTagColors);

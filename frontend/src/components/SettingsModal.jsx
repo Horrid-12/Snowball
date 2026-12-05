@@ -1,9 +1,8 @@
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Device } from '@capacitor/device';
-import { FilePicker } from '@capawesome/capacitor-file-picker';
-import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { save as saveDialog } from '@tauri-apps/plugin-dialog';
+import { writeTextFile } from '@tauri-apps/plugin-fs';
 import {
     BarChart2,
     Calendar,
@@ -36,6 +35,10 @@ import { DASHBOARD_CARD_CONFIG, getStoredCardPreferences, saveCardPreferences } 
 import { PROFILE_ICON_PRESETS, ProfileIcon } from '../utils/profileIcons.jsx';
 import { connectSpotify, disconnectSpotify, getCachedSpotifyStatus } from '../utils/spotifyStatus.js';
 import {
+    applyThemesAndTagsBackup as applyThemesAndTagsBackupUtil,
+    readThemesAndTagsBackupText
+} from '../utils/themesTagsBackup.js';
+import {
     getTagColor,
     isFollowingTheme,
     loadTagColors,
@@ -46,17 +49,14 @@ import {
 } from '../utils/tagColors.js';
 import {
     DEFAULT_THEME_INTENSITY,
-    isHexColor,
     loadThemeOverrides,
     normalizeThemeId,
     normalizeThemeIntensity,
     normalizeThemeStyle,
     saveThemeIntensity,
-    saveThemeOverrides,
     saveThemeStyle,
     THEME_INTENSITY_KEY,
-    THEME_STYLE_KEY,
-    THEME_TOKENS
+    THEME_STYLE_KEY
 } from '../utils/themeTokens.js';
 import {
     DEFAULT_DYNAMIC_STYLE,
@@ -87,14 +87,6 @@ const parseStoredJson = (value, fallback = null) => {
     }
 };
 
-const decodeBase64Utf8 = (value = '') => {
-    try {
-        return decodeURIComponent(escape(atob(value)));
-    } catch (_error) {
-        return atob(value);
-    }
-};
-
 const SETTINGS_SECTIONS = [
     { id: 'general', title: 'General', description: 'Identity, daily reset, penalties, and reminders.' },
     { id: 'dashboard', title: 'Dashboard Cards', description: 'Show or hide cards on your dashboard.' },
@@ -104,12 +96,7 @@ const SETTINGS_SECTIONS = [
 ];
 
 const SettingsAccordionHeader = ({ section, expanded, onToggle }) => (
-    <button
-        type="button"
-        className="settings-accordion-header"
-        onClick={onToggle}
-        aria-expanded={expanded}
-    >
+    <button type="button" className="settings-accordion-header" onClick={onToggle} aria-expanded={expanded}>
         <span>{section.title}</span>
         <ChevronDown
             size={18}
@@ -154,6 +141,7 @@ const SettingsModal = ({
     profileSyncMessage,
     setProfileSyncStatus,
     onLogout,
+    onOpenOnboarding = null,
     dashboardCards = null,
     onUpdateDashboardCards = null,
     spotifyConnected = false,
@@ -260,16 +248,25 @@ const SettingsModal = ({
     const [calendarSyncStatus, setCalendarSyncStatus] = useState({ connected: false, email: null });
     const [calendarOptions, setCalendarOptions] = useState([]);
     const [defaultCalendar, setDefaultCalendar] = useState(() => {
-        try { return JSON.parse(localStorage.getItem('snowball_gcal_default_calendar')) || 'primary'; }
-        catch { return 'primary'; }
+        try {
+            return JSON.parse(localStorage.getItem('snowball_gcal_default_calendar')) || 'primary';
+        } catch {
+            return 'primary';
+        }
     });
     const [defaultCalendarView, setDefaultCalendarView] = useState(() => {
-        try { return JSON.parse(localStorage.getItem('snowball_calendar_default_view')) || 'month'; }
-        catch { return 'month'; }
+        try {
+            return JSON.parse(localStorage.getItem('snowball_calendar_default_view')) || 'month';
+        } catch {
+            return 'month';
+        }
     });
     const [lastCalendarSync, setLastCalendarSync] = useState(() => {
-        try { return JSON.parse(localStorage.getItem('snowball_gcal_change_watermark')) || null; }
-        catch { return null; }
+        try {
+            return JSON.parse(localStorage.getItem('snowball_gcal_change_watermark')) || null;
+        } catch {
+            return null;
+        }
     });
     const [duplicateReport, setDuplicateReport] = useState(null);
     const [calendarSyncBusy, setCalendarSyncBusy] = useState(false);
@@ -327,10 +324,11 @@ const SettingsModal = ({
         try {
             const response = await apiFetch('/api/auth/providers/identities');
             const payload = await response.json().catch(() => ({}));
-            if (response.ok) setAuthMethods({
-                passwordEnabled: payload.passwordEnabled !== false,
-                identities: Array.isArray(payload.identities) ? payload.identities : []
-            });
+            if (response.ok)
+                setAuthMethods({
+                    passwordEnabled: payload.passwordEnabled !== false,
+                    identities: Array.isArray(payload.identities) ? payload.identities : []
+                });
         } catch {}
     }, []);
 
@@ -354,7 +352,8 @@ const SettingsModal = ({
             const query = new URLSearchParams({ return_to: window.location.origin });
             const response = await apiFetch(`/api/auth/providers/${provider}/link?${query}`);
             const payload = await response.json().catch(() => ({}));
-            if (response.status === 428) throw new Error('Please sign out and sign in again before linking a provider.');
+            if (response.status === 428)
+                throw new Error('Please sign out and sign in again before linking a provider.');
             if (!response.ok || !payload.url) throw new Error(payload.error || 'Could not start provider linking.');
             window.location.assign(payload.url);
         } catch (error) {
@@ -364,13 +363,15 @@ const SettingsModal = ({
     };
 
     const handleProviderUnlink = async (provider) => {
-        if (!window.confirm(`Unlink ${provider === 'google' ? 'Google' : 'GitHub'} from this Snowball account?`)) return;
+        if (!window.confirm(`Unlink ${provider === 'google' ? 'Google' : 'GitHub'} from this Snowball account?`))
+            return;
         setAuthBusy(provider);
         setAuthMessage('');
         try {
             const response = await apiFetch(`/api/auth/providers/${provider}`, { method: 'DELETE' });
             const payload = await response.json().catch(() => ({}));
-            if (response.status === 428) throw new Error('Please sign out and sign in again before unlinking a provider.');
+            if (response.status === 428)
+                throw new Error('Please sign out and sign in again before unlinking a provider.');
             if (!response.ok) throw new Error(payload.error || 'Could not unlink this provider.');
             await loadAuthMethods();
             setAuthMessage(`${provider === 'google' ? 'Google' : 'GitHub'} unlinked.`);
@@ -392,7 +393,8 @@ const SettingsModal = ({
                 body: JSON.stringify({ password: newAuthPassword })
             });
             const payload = await response.json().catch(() => ({}));
-            if (response.status === 428) throw new Error('Please sign out and sign in again before changing password login.');
+            if (response.status === 428)
+                throw new Error('Please sign out and sign in again before changing password login.');
             if (!response.ok) throw new Error(payload.error || 'Could not save password.');
             setNewAuthPassword('');
             await loadAuthMethods();
@@ -415,7 +417,8 @@ const SettingsModal = ({
                 body: JSON.stringify({ password: confirmAuthPassword })
             });
             const payload = await response.json().catch(() => ({}));
-            if (response.status === 428) throw new Error('Please sign out and sign in again before removing password login.');
+            if (response.status === 428)
+                throw new Error('Please sign out and sign in again before removing password login.');
             if (!response.ok) throw new Error(payload.error || 'Could not remove password login.');
             setConfirmAuthPassword('');
             await loadAuthMethods();
@@ -790,15 +793,22 @@ const SettingsModal = ({
                         setCalendarOptions(Array.isArray(list) ? list : []);
                     }
                 }
-            } catch { /* status is best-effort */ }
+            } catch {
+                /* status is best-effort */
+            }
         })();
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     const saveDefaultCalendar = (id) => {
         setDefaultCalendar(id);
-        try { localStorage.setItem('snowball_gcal_default_calendar', JSON.stringify(id)); }
-        catch { /* ignore */ }
+        try {
+            localStorage.setItem('snowball_gcal_default_calendar', JSON.stringify(id));
+        } catch {
+            /* ignore */
+        }
     };
 
     const saveDefaultCalendarView = (value) => {
@@ -807,7 +817,9 @@ const SettingsModal = ({
             localStorage.setItem('snowball_calendar_default_view', JSON.stringify(value));
             // A new revision makes open calendars adopt the setting immediately.
             localStorage.setItem('snowball_calendar_view_revision', JSON.stringify(Date.now()));
-        } catch { /* ignore */ }
+        } catch {
+            /* ignore */
+        }
     };
 
     const handleRemoveGoogleEvents = async () => {
@@ -825,7 +837,11 @@ const SettingsModal = ({
                 setRemovalResult(`No Google-sourced events found for ${calendarId}.`);
                 return;
             }
-            if (!window.confirm(`Remove ${preview.count} Google-sourced event(s) imported from ${calendarId}? Local-only events are unaffected.`)) {
+            if (
+                !window.confirm(
+                    `Remove ${preview.count} Google-sourced event(s) imported from ${calendarId}? Local-only events are unaffected.`
+                )
+            ) {
                 setRemovalResult('Removal cancelled.');
                 return;
             }
@@ -867,7 +883,11 @@ const SettingsModal = ({
                 return;
             }
             const sample = preview.sample?.map((row) => `• ${row.title} (${row.date}, ${row.source})`).join('\n') || '';
-            if (!window.confirm(`Remove ${preview.count} event(s) matching “${title}”?\n\n${sample}\n\nThis cannot be undone.`)) {
+            if (
+                !window.confirm(
+                    `Remove ${preview.count} event(s) matching “${title}”?\n\n${sample}\n\nThis cannot be undone.`
+                )
+            ) {
                 setRemovalResult('Removal cancelled.');
                 return;
             }
@@ -1287,109 +1307,16 @@ const SettingsModal = ({
         tagsFollowTheme: isFollowingTheme()
     });
 
-    const applyThemesAndTagsBackup = (data) => {
-        if (!data || typeof data !== 'object') {
-            throw new Error('Invalid backup file.');
-        }
-
-        if (data.theme) {
-            const restoredTheme = normalizeThemeId(data.theme, 'riff');
-            localStorage.setItem('snowball_theme', restoredTheme);
-            setTheme(restoredTheme);
-        }
-
-        if (data.themeStyle) {
-            const restoredStyle = normalizeThemeStyle(data.themeStyle);
-            saveThemeStyle(restoredStyle);
-            if (onThemeStyleChange) onThemeStyleChange(restoredStyle);
-        }
-
-        if (data.visualIntensity) {
-            const restoredIntensity = normalizeThemeIntensity(data.visualIntensity);
-            saveThemeIntensity(restoredIntensity);
-            if (onVisualIntensityChange) onVisualIntensityChange(restoredIntensity);
-        }
-
-        if (data.dynamicColorStyle) {
-            const restoredDynamicStyle = normalizeDynamicStyle(data.dynamicColorStyle);
-            saveDynamicStyle(restoredDynamicStyle);
-            if (onDynamicStyleChange) onDynamicStyleChange(restoredDynamicStyle);
-        }
-
-        if (data.customColors) {
-            const nextCustomColors =
-                typeof data.customColors === 'string' ? parseStoredJson(data.customColors, null) : data.customColors;
-            if (nextCustomColors) {
-                localStorage.setItem('snowball_custom_colors', JSON.stringify(nextCustomColors));
-                setCustomColors(nextCustomColors);
-            }
-        }
-
-        if (data.themeOverrides) {
-            const nextOverrides =
-                typeof data.themeOverrides === 'string'
-                    ? parseStoredJson(data.themeOverrides, null)
-                    : data.themeOverrides;
-            if (nextOverrides && typeof nextOverrides === 'object') {
-                // Normalize + validate every value before it can reach the DOM.
-                const normalizedBuckets = loadThemeOverrides();
-                Object.keys(normalizedBuckets).forEach((themeId) => {
-                    if (themeId === '__v') return;
-                    const bucket = nextOverrides[themeId];
-                    normalizedBuckets[themeId] = {};
-                    if (bucket && typeof bucket === 'object') {
-                        Object.entries(bucket).forEach(([key, value]) => {
-                            const match = THEME_TOKENS.find((token) => token.key === key);
-                            if (!match) return;
-                            const normalized =
-                                typeof value === 'string' && isHexColor(value) ? value.toLowerCase() : null;
-                            if (normalized) normalizedBuckets[themeId][key] = normalized;
-                        });
-                    }
-                });
-                localStorage.setItem('snowball_theme_overrides', JSON.stringify(normalizedBuckets));
-                saveThemeOverrides(normalizedBuckets);
-                if (onImportThemeOverrides) onImportThemeOverrides(normalizedBuckets);
-            }
-        }
-
-        if (typeof data.themePreset === 'string' && data.themePreset) {
-            localStorage.setItem('snowball_theme_preset', data.themePreset);
-            if (onThemePresetChange) onThemePresetChange(data.themePreset);
-        }
-
-        if (data.tagColors) {
-            const nextTagColors =
-                typeof data.tagColors === 'string' ? parseStoredJson(data.tagColors, {}) : data.tagColors;
-            const serializedTagColors = JSON.stringify(nextTagColors || {});
-            localStorage.setItem('snowball_tag_colors', serializedTagColors);
-            localStorage.setItem('snowball_tag_colors_v2', serializedTagColors);
-        }
-
-        if (typeof data.tagsFollowTheme === 'boolean') {
-            setTagsFollowThemeState(data.tagsFollowTheme);
-            setTagsFollowTheme(data.tagsFollowTheme);
-        }
-    };
-
-    const readBackupTextFromBrowserPicker = () =>
-        new Promise((resolve, reject) => {
-            const input = document.createElement('input');
-            input.type = 'file';
-            input.accept = 'application/json,.json';
-            input.onchange = async (event) => {
-                const file = event.target.files?.[0];
-                if (!file) {
-                    resolve(null);
-                    return;
-                }
-                try {
-                    resolve(await file.text());
-                } catch (error) {
-                    reject(error);
-                }
-            };
-            input.click();
+    const applyThemesAndTagsBackup = (data) =>
+        applyThemesAndTagsBackupUtil(data, {
+            setTheme,
+            onThemeStyleChange,
+            onVisualIntensityChange,
+            onDynamicStyleChange,
+            setCustomColors,
+            onImportThemeOverrides,
+            onThemePresetChange,
+            onTagsFollowThemeChange: (enabled) => setTagsFollowThemeState(enabled)
         });
 
     const handleExportThemesAndTags = async () => {
@@ -1453,40 +1380,7 @@ const SettingsModal = ({
 
     const handleImportThemesAndTags = async () => {
         try {
-            let text = null;
-
-            if (isTauriDesktop) {
-                const selectedPath = await openDialog({
-                    multiple: false,
-                    filters: [{ name: 'JSON', extensions: ['json'] }]
-                });
-                if (!selectedPath || Array.isArray(selectedPath)) return;
-                text = await readTextFile(selectedPath);
-            } else if (isNativeAndroidRuntime) {
-                const result = await FilePicker.pickFiles({
-                    types: ['application/json', 'text/plain'],
-                    multiple: false,
-                    readData: true
-                });
-                const file = result.files?.[0];
-                if (!file?.data) return;
-                text = decodeBase64Utf8(file.data);
-            } else if (typeof window !== 'undefined' && 'showOpenFilePicker' in window) {
-                const [fileHandle] = await window.showOpenFilePicker({
-                    multiple: false,
-                    types: [
-                        {
-                            description: 'Snowball theme backup',
-                            accept: { 'application/json': ['.json'] }
-                        }
-                    ]
-                });
-                const file = await fileHandle.getFile();
-                text = await file.text();
-            } else {
-                text = await readBackupTextFromBrowserPicker();
-            }
-
+            const text = await readThemesAndTagsBackupText();
             if (!text) return;
 
             const data = JSON.parse(text);
@@ -1661,6 +1555,34 @@ const SettingsModal = ({
                             className={`settings-section${expandedSection === 'general' ? ' is-expanded' : ''}`}
                             style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginBottom: '1.5rem' }}
                         >
+                            {onOpenOnboarding ? (
+                                <div>
+                                    <label
+                                        style={{
+                                            display: 'block',
+                                            marginBottom: '0.5rem',
+                                            fontWeight: '500',
+                                            fontSize: '0.875rem'
+                                        }}
+                                    >
+                                        Guided setup
+                                    </label>
+                                    <p
+                                        style={{
+                                            fontSize: '0.75rem',
+                                            color: 'var(--text-secondary)',
+                                            marginBottom: '0.75rem'
+                                        }}
+                                    >
+                                        Revisit the workspace questions for purpose, modules, study defaults,
+                                        appearance, and optional integrations. Your answers are saved to your account.
+                                    </p>
+                                    <button type="button" className="riff-btn" onClick={onOpenOnboarding}>
+                                        <Settings size={15} /> Revisit setup
+                                    </button>
+                                </div>
+                            ) : null}
+
                             {/* Profile Icon */}
                             <div>
                                 <label
@@ -1936,7 +1858,18 @@ const SettingsModal = ({
                                             : ' Enable notifications above to also get an OS notification.'}
                                     </div>
 
-                                    <div style={{ marginTop: '1rem', padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                    <div
+                                        style={{
+                                            marginTop: '1rem',
+                                            padding: '1rem',
+                                            borderRadius: '0.75rem',
+                                            border: '1px solid var(--border-color)',
+                                            background: 'var(--bg-secondary)',
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            gap: '0.75rem'
+                                        }}
+                                    >
                                         <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Calendar sync</div>
                                         <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                                             {calendarSyncStatus.connected
@@ -1945,27 +1878,55 @@ const SettingsModal = ({
                                         </div>
 
                                         {calendarSyncStatus.connected && (
-                                            <label style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.8rem' }}>
+                                            <label
+                                                style={{
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: '0.35rem',
+                                                    fontSize: '0.8rem'
+                                                }}
+                                            >
                                                 Default Google calendar for new events
                                                 <select
                                                     value={defaultCalendar}
                                                     onChange={(e) => saveDefaultCalendar(e.target.value)}
-                                                    style={{ padding: '0.55rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+                                                    style={{
+                                                        padding: '0.55rem',
+                                                        borderRadius: '0.5rem',
+                                                        border: '1px solid var(--border-color)',
+                                                        background: 'var(--bg-primary)',
+                                                        color: 'var(--text-primary)'
+                                                    }}
                                                 >
                                                     <option value="primary">Primary calendar</option>
                                                     {calendarOptions.map((calendar) => (
-                                                        <option key={calendar.id} value={calendar.id}>{calendar.summary}</option>
+                                                        <option key={calendar.id} value={calendar.id}>
+                                                            {calendar.summary}
+                                                        </option>
                                                     ))}
                                                 </select>
                                             </label>
                                         )}
 
-                                        <label style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: '0.8rem' }}>
+                                        <label
+                                            style={{
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: '0.35rem',
+                                                fontSize: '0.8rem'
+                                            }}
+                                        >
                                             Default calendar view
                                             <select
                                                 value={defaultCalendarView}
                                                 onChange={(e) => saveDefaultCalendarView(e.target.value)}
-                                                style={{ padding: '0.55rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+                                                style={{
+                                                    padding: '0.55rem',
+                                                    borderRadius: '0.5rem',
+                                                    border: '1px solid var(--border-color)',
+                                                    background: 'var(--bg-primary)',
+                                                    color: 'var(--text-primary)'
+                                                }}
                                             >
                                                 <option value="month">Month</option>
                                                 <option value="week">Week</option>
@@ -1983,44 +1944,94 @@ const SettingsModal = ({
                                             type="button"
                                             onClick={handleCleanupDuplicates}
                                             disabled={calendarSyncBusy}
-                                            style={{ padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontWeight: 600, opacity: calendarSyncBusy ? 0.6 : 1 }}
+                                            style={{
+                                                padding: '0.6rem',
+                                                borderRadius: '0.5rem',
+                                                border: '1px solid var(--border-color)',
+                                                background: 'var(--bg-card)',
+                                                color: 'var(--text-primary)',
+                                                cursor: 'pointer',
+                                                fontWeight: 600,
+                                                opacity: calendarSyncBusy ? 0.6 : 1
+                                            }}
                                         >
                                             {calendarSyncBusy ? 'Cleaning up…' : 'Clean up duplicate events'}
                                         </button>
                                         {duplicateReport && (
                                             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                                                Merged {duplicateReport.merged} exact duplicate{duplicateReport.merged === 1 ? '' : 's'}.
-                                                {duplicateReport.ambiguous > 0 ? ` ${duplicateReport.ambiguous} ambiguous group(s) left for manual review.` : ''}
+                                                Merged {duplicateReport.merged} exact duplicate
+                                                {duplicateReport.merged === 1 ? '' : 's'}.
+                                                {duplicateReport.ambiguous > 0
+                                                    ? ` ${duplicateReport.ambiguous} ambiguous group(s) left for manual review.`
+                                                    : ''}
                                             </div>
                                         )}
 
-                                        <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                                            <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>Remove imported events from a calendar</div>
+                                        <div
+                                            style={{
+                                                borderTop: '1px solid var(--border-color)',
+                                                paddingTop: '0.75rem',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: '0.5rem'
+                                            }}
+                                        >
+                                            <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                                                Remove imported events from a calendar
+                                            </div>
                                             <select
                                                 value={googleRemovalCalendar}
                                                 onChange={(e) => setGoogleRemovalCalendar(e.target.value)}
-                                                style={{ padding: '0.55rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+                                                style={{
+                                                    padding: '0.55rem',
+                                                    borderRadius: '0.5rem',
+                                                    border: '1px solid var(--border-color)',
+                                                    background: 'var(--bg-primary)',
+                                                    color: 'var(--text-primary)'
+                                                }}
                                             >
                                                 <option value="primary">Primary calendar</option>
                                                 {calendarOptions.map((calendar) => (
-                                                    <option key={calendar.id} value={calendar.id}>{calendar.summary}</option>
+                                                    <option key={calendar.id} value={calendar.id}>
+                                                        {calendar.summary}
+                                                    </option>
                                                 ))}
                                             </select>
                                             <button
                                                 type="button"
                                                 onClick={handleRemoveGoogleEvents}
                                                 disabled={calendarSyncBusy}
-                                                style={{ padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--status-overdue)', cursor: 'pointer', fontWeight: 600 }}
+                                                style={{
+                                                    padding: '0.6rem',
+                                                    borderRadius: '0.5rem',
+                                                    border: '1px solid var(--border-color)',
+                                                    background: 'var(--bg-card)',
+                                                    color: 'var(--status-overdue)',
+                                                    cursor: 'pointer',
+                                                    fontWeight: 600
+                                                }}
                                             >
                                                 Remove Google-sourced events from this calendar
                                             </button>
                                             {removalResult && (
-                                                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{removalResult}</div>
+                                                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                                                    {removalResult}
+                                                </div>
                                             )}
                                         </div>
 
-                                        <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                                            <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>Remove events by title</div>
+                                        <div
+                                            style={{
+                                                borderTop: '1px solid var(--border-color)',
+                                                paddingTop: '0.75rem',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: '0.5rem'
+                                            }}
+                                        >
+                                            <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                                                Remove events by title
+                                            </div>
                                             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
                                                 For local rows a bad sync duplicated. Previews matches before deleting.
                                             </div>
@@ -2029,7 +2040,13 @@ const SettingsModal = ({
                                                 value={removeTitle}
                                                 onChange={(e) => setRemoveTitle(e.target.value)}
                                                 placeholder="Event title, e.g. Gym"
-                                                style={{ padding: '0.55rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+                                                style={{
+                                                    padding: '0.55rem',
+                                                    borderRadius: '0.5rem',
+                                                    border: '1px solid var(--border-color)',
+                                                    background: 'var(--bg-primary)',
+                                                    color: 'var(--text-primary)'
+                                                }}
                                             />
                                             <div style={{ display: 'flex', gap: '0.5rem' }}>
                                                 <input
@@ -2037,28 +2054,68 @@ const SettingsModal = ({
                                                     value={removeFrom}
                                                     onChange={(e) => setRemoveFrom(e.target.value)}
                                                     title="Only from this date (optional)"
-                                                    style={{ flex: 1, minWidth: 0, padding: '0.5rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+                                                    style={{
+                                                        flex: 1,
+                                                        minWidth: 0,
+                                                        padding: '0.5rem',
+                                                        borderRadius: '0.5rem',
+                                                        border: '1px solid var(--border-color)',
+                                                        background: 'var(--bg-primary)',
+                                                        color: 'var(--text-primary)'
+                                                    }}
                                                 />
                                                 <input
                                                     type="date"
                                                     value={removeTo}
                                                     onChange={(e) => setRemoveTo(e.target.value)}
                                                     title="Only up to this date (optional)"
-                                                    style={{ flex: 1, minWidth: 0, padding: '0.5rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+                                                    style={{
+                                                        flex: 1,
+                                                        minWidth: 0,
+                                                        padding: '0.5rem',
+                                                        borderRadius: '0.5rem',
+                                                        border: '1px solid var(--border-color)',
+                                                        background: 'var(--bg-primary)',
+                                                        color: 'var(--text-primary)'
+                                                    }}
                                                 />
                                             </div>
                                             <button
                                                 type="button"
                                                 onClick={handleRemoveMatchingEvents}
                                                 disabled={calendarSyncBusy}
-                                                style={{ padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--status-overdue)', cursor: 'pointer', fontWeight: 600 }}
+                                                style={{
+                                                    padding: '0.6rem',
+                                                    borderRadius: '0.5rem',
+                                                    border: '1px solid var(--border-color)',
+                                                    background: 'var(--bg-card)',
+                                                    color: 'var(--status-overdue)',
+                                                    cursor: 'pointer',
+                                                    fontWeight: 600
+                                                }}
                                             >
                                                 Preview and remove matching events
                                             </button>
                                         </div>
 
-                                        <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                                            <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--status-overdue)' }}>Danger zone</div>
+                                        <div
+                                            style={{
+                                                borderTop: '1px solid var(--border-color)',
+                                                paddingTop: '0.75rem',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: '0.5rem'
+                                            }}
+                                        >
+                                            <div
+                                                style={{
+                                                    fontSize: '0.78rem',
+                                                    fontWeight: 600,
+                                                    color: 'var(--status-overdue)'
+                                                }}
+                                            >
+                                                Danger zone
+                                            </div>
                                             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
                                                 Removes every event from Snowball only. Google Calendar is not affected.
                                             </div>
@@ -2066,12 +2123,22 @@ const SettingsModal = ({
                                                 type="button"
                                                 onClick={handleClearAllEvents}
                                                 disabled={calendarSyncBusy}
-                                                style={{ padding: '0.6rem', borderRadius: '0.5rem', border: '1px solid var(--status-overdue)', background: 'transparent', color: 'var(--status-overdue)', cursor: 'pointer', fontWeight: 600 }}
+                                                style={{
+                                                    padding: '0.6rem',
+                                                    borderRadius: '0.5rem',
+                                                    border: '1px solid var(--status-overdue)',
+                                                    background: 'transparent',
+                                                    color: 'var(--status-overdue)',
+                                                    cursor: 'pointer',
+                                                    fontWeight: 600
+                                                }}
                                             >
                                                 Clear all calendar events
                                             </button>
                                             {clearAllResult && (
-                                                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{clearAllResult}</div>
+                                                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                                                    {clearAllResult}
+                                                </div>
                                             )}
                                         </div>
                                     </div>
@@ -2147,10 +2214,7 @@ const SettingsModal = ({
                                                 border: '1px solid var(--border-color)'
                                             }}
                                         >
-                                            <div
-                                                className="settings-card-row-main"
-                                                style={{ minWidth: 0 }}
-                                            >
+                                            <div className="settings-card-row-main" style={{ minWidth: 0 }}>
                                                 <div
                                                     style={{
                                                         width: '36px',
@@ -2721,18 +2785,51 @@ const SettingsModal = ({
                             className={`settings-section${expandedSection === 'security' ? ' is-expanded' : ''}`}
                             style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}
                         >
-                            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5 }}>
-                                Login methods all open this same Snowball account. Linking a provider does not grant Google Calendar access.
-                                Sign in again before changing security methods.
+                            <p
+                                style={{
+                                    margin: 0,
+                                    color: 'var(--text-secondary)',
+                                    fontSize: '0.8rem',
+                                    lineHeight: 1.5
+                                }}
+                            >
+                                Login methods all open this same Snowball account. Linking a provider does not grant
+                                Google Calendar access. Sign in again before changing security methods.
                             </p>
-                            {authMessage && <p role="status" style={{ margin: 0, color: 'var(--accent-color)', fontSize: '0.82rem' }}>{authMessage}</p>}
-                            <div style={{ padding: '0.9rem', border: '1px solid var(--border-color)', borderRadius: '0.75rem', background: 'var(--bg-secondary)' }}>
-                                <strong style={{ display: 'block', marginBottom: '0.35rem' }}>Username and password</strong>
+                            {authMessage && (
+                                <p
+                                    role="status"
+                                    style={{ margin: 0, color: 'var(--accent-color)', fontSize: '0.82rem' }}
+                                >
+                                    {authMessage}
+                                </p>
+                            )}
+                            <div
+                                style={{
+                                    padding: '0.9rem',
+                                    border: '1px solid var(--border-color)',
+                                    borderRadius: '0.75rem',
+                                    background: 'var(--bg-secondary)'
+                                }}
+                            >
+                                <strong style={{ display: 'block', marginBottom: '0.35rem' }}>
+                                    Username and password
+                                </strong>
                                 <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
-                                    {authMethods.passwordEnabled ? 'Password login is enabled.' : 'Password login is disabled.'}
+                                    {authMethods.passwordEnabled
+                                        ? 'Password login is enabled.'
+                                        : 'Password login is disabled.'}
                                     {user?.username ? ` Username: ${user.username}.` : ''}
                                 </span>
-                                <form onSubmit={handleAuthPasswordSave} style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', marginTop: '0.75rem' }}>
+                                <form
+                                    onSubmit={handleAuthPasswordSave}
+                                    style={{
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '0.55rem',
+                                        marginTop: '0.75rem'
+                                    }}
+                                >
                                     <label style={{ fontSize: '0.78rem' }} htmlFor="security-new-password">
                                         {authMethods.passwordEnabled ? 'Set a new password' : 'Add password login'}
                                     </label>
@@ -2748,12 +2845,27 @@ const SettingsModal = ({
                                         onChange={(event) => setNewAuthPassword(event.target.value)}
                                     />
                                     <button className="riff-btn" type="submit" disabled={!!authBusy}>
-                                        {authBusy === 'password' ? 'Saving…' : authMethods.passwordEnabled ? 'Change password' : 'Enable password login'}
+                                        {authBusy === 'password'
+                                            ? 'Saving…'
+                                            : authMethods.passwordEnabled
+                                              ? 'Change password'
+                                              : 'Enable password login'}
                                     </button>
                                 </form>
                                 {authMethods.passwordEnabled && (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', marginTop: '1rem', paddingTop: '0.8rem', borderTop: '1px solid var(--border-color)' }}>
-                                        <label htmlFor="security-confirm-password" style={{ fontSize: '0.78rem' }}>Confirm current password to remove password login</label>
+                                    <div
+                                        style={{
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            gap: '0.55rem',
+                                            marginTop: '1rem',
+                                            paddingTop: '0.8rem',
+                                            borderTop: '1px solid var(--border-color)'
+                                        }}
+                                    >
+                                        <label htmlFor="security-confirm-password" style={{ fontSize: '0.78rem' }}>
+                                            Confirm current password to remove password login
+                                        </label>
                                         <input
                                             id="security-confirm-password"
                                             className="auth-input"
@@ -2765,41 +2877,94 @@ const SettingsModal = ({
                                         <button
                                             type="button"
                                             className="riff-btn"
-                                            disabled={!!authBusy || authMethods.identities.length === 0 || !confirmAuthPassword}
+                                            disabled={
+                                                !!authBusy ||
+                                                authMethods.identities.length === 0 ||
+                                                !confirmAuthPassword
+                                            }
                                             onClick={handleRemovePasswordLogin}
                                         >
                                             Remove password login
                                         </button>
                                         {authMethods.identities.length === 0 && (
-                                            <span style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>Link Google or GitHub first; Snowball prevents removing the last login method.</span>
+                                            <span style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>
+                                                Link Google or GitHub first; Snowball prevents removing the last login
+                                                method.
+                                            </span>
                                         )}
                                     </div>
                                 )}
                             </div>
                             {[
-                                { provider: 'google', label: 'Google', icon: <span className="auth-google-mark" aria-hidden="true">G</span> },
+                                {
+                                    provider: 'google',
+                                    label: 'Google',
+                                    icon: (
+                                        <span className="auth-google-mark" aria-hidden="true">
+                                            G
+                                        </span>
+                                    )
+                                },
                                 { provider: 'github', label: 'GitHub', icon: <Github size={18} aria-hidden="true" /> }
                             ].map(({ provider, label, icon }) => {
                                 const identity = authMethods.identities.find((item) => item.provider === provider);
                                 return (
-                                    <div key={provider} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.9rem', border: '1px solid var(--border-color)', borderRadius: '0.75rem', background: 'var(--bg-secondary)' }}>
-                                        <span aria-hidden="true" style={{ display: 'grid', placeItems: 'center', width: 28 }}>{icon}</span>
+                                    <div
+                                        key={provider}
+                                        style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '0.75rem',
+                                            padding: '0.9rem',
+                                            border: '1px solid var(--border-color)',
+                                            borderRadius: '0.75rem',
+                                            background: 'var(--bg-secondary)'
+                                        }}
+                                    >
+                                        <span
+                                            aria-hidden="true"
+                                            style={{ display: 'grid', placeItems: 'center', width: 28 }}
+                                        >
+                                            {icon}
+                                        </span>
                                         <div style={{ minWidth: 0, flex: 1 }}>
                                             <strong>{label}</strong>
-                                            <div style={{ color: 'var(--text-secondary)', fontSize: '0.76rem', overflowWrap: 'anywhere' }}>
+                                            <div
+                                                style={{
+                                                    color: 'var(--text-secondary)',
+                                                    fontSize: '0.76rem',
+                                                    overflowWrap: 'anywhere'
+                                                }}
+                                            >
                                                 {identity
-                                                    ? (provider === 'github'
-                                                        ? [identity.provider_username && `@${identity.provider_username}`, identity.provider_email].filter(Boolean).join(' · ') || 'Connected'
-                                                        : identity.provider_email || 'Connected')
+                                                    ? provider === 'github'
+                                                        ? [
+                                                              identity.provider_username &&
+                                                                  `@${identity.provider_username}`,
+                                                              identity.provider_email
+                                                          ]
+                                                              .filter(Boolean)
+                                                              .join(' · ') || 'Connected'
+                                                        : identity.provider_email || 'Connected'
                                                     : 'Not connected'}
                                             </div>
                                         </div>
                                         {identity ? (
-                                            <button type="button" className="riff-btn" disabled={!!authBusy} onClick={() => handleProviderUnlink(provider)}>
+                                            <button
+                                                type="button"
+                                                className="riff-btn"
+                                                disabled={!!authBusy}
+                                                onClick={() => handleProviderUnlink(provider)}
+                                            >
                                                 {authBusy === provider ? 'Working…' : 'Unlink'}
                                             </button>
                                         ) : (
-                                            <button type="button" className="riff-btn" disabled={!!authBusy} onClick={() => handleProviderLink(provider)}>
+                                            <button
+                                                type="button"
+                                                className="riff-btn"
+                                                disabled={!!authBusy}
+                                                onClick={() => handleProviderLink(provider)}
+                                            >
                                                 {authBusy === provider ? 'Connecting…' : `Link ${label}`}
                                             </button>
                                         )}
