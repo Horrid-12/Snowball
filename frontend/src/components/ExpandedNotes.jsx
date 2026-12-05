@@ -37,6 +37,7 @@ import {
     unlockNoteWithPassword,
     verifyBiometricUnlock
 } from '../utils/noteSecurity.js';
+import { isEffectivelyEmptyHtml } from '../utils/htmlUtils.js';
 
 const DEFAULT_UNLOCK_FORM = {
     password: '',
@@ -49,15 +50,6 @@ const DEFAULT_UNLOCK_FORM = {
 };
 
 const getNoteLockInfo = (note) => parseLockedNoteContent(note?.content);
-
-// Tags that carry content of their own even when they have no text.
-const CONTENT_TAGS_RE = /<(img|video|audio|iframe|hr|li|h[1-6]|blockquote|pre|code|table|input|td|th)\b/i;
-
-const isEffectivelyEmptyHtml = (html) => {
-    if (!html) return true;
-    if (CONTENT_TAGS_RE.test(html)) return false;
-    return html.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim().length === 0;
-};
 
 const ExpandedNotes = ({ onClose, initialContent }) => {
     const isOnline = useOnline();

@@ -7,12 +7,13 @@ import { API_URL } from '../config.js';
 import ExpandedNotes from './ExpandedNotes';
 import { parseLockedNoteContent } from '../utils/noteSecurity.js';
 import DOMPurify from 'dompurify';
+import { isEffectivelyEmptyHtml } from '../utils/htmlUtils.js';
 import { SkeletonBox } from './Skeletons.jsx';
 
 // Helper to strip HTML tags for the small textarea view 🧹
 const stripHtml = (html) => {
     const tmp = document.createElement("DIV");
-    tmp.innerHTML = html;
+    tmp.innerHTML = DOMPurify.sanitize(html || '');
     return tmp.textContent || '';
 };
 
@@ -194,7 +195,7 @@ const Notes = () => {
         }
         // Empty saves are only allowed from the explicit Clear action — an empty
         // payload from any other path would wipe existing note content.
-        const isBlank = !(text || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim();
+        const isBlank = isEffectivelyEmptyHtml(text);
         if (isBlank && !allowEmpty) {
             return;
         }

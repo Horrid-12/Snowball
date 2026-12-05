@@ -14,7 +14,7 @@
                     "tauri:build":  "tauri build"
                 },
     "devDependencies":  {
-                            "@capacitor/cli":  "^8.2.0",
+                            "@capacitor/cli": "^8.6.3",
                             "@tauri-apps/cli":  "~2.11.0",
                             "@vitejs/plugin-react":  "^5.1.4",
                             "typescript":  "^5.9.3",
@@ -23,10 +23,10 @@
                         },
     "dependencies":  {
                          "@aparajita/capacitor-biometric-auth":  "^10.0.0",
-                         "@capacitor/android":  "^8.2.0",
+                         "@capacitor/android": "^8.6.3",
                          "@capacitor/app":  "^8.0.1",
                          "@capacitor/app-launcher":  "^8.0.1",
-                         "@capacitor/core":  "^8.2.0",
+                         "@capacitor/core": "^8.6.3",
                          "@capacitor/device":  "^8.0.1",
                          "@capacitor/filesystem":  "^8.1.2",
                          "@capacitor/local-notifications":  "^8.0.2",
@@ -63,15 +63,20 @@
                          "tiptap-markdown":  "^0.9.0",
                          "vite-plugin-pwa":  "^1.2.0"
                      },
-    "overrides":  {
-                      "fast-uri":  "4.1.3",
-                      "image-size":  "2.0.2",
-                      "lodash":  "4.18.1",
-                      "picomatch":  "4.0.4",
-                      "postcss":  "8.5.26",
-                      "@rollup/pluginutils":  {
-                                                  "picomatch":  "2.3.2"
-                                              },
-                      "@xmldom/xmldom":  "0.8.13"
-                  }
+    "overrides": {
+        "fast-uri": "^4.2.3",
+        "glob": "^14.0.6",
+        "image-size": "^2.0.3",
+        "lodash": "^4.18.1",
+        "minimatch": "^11.0.8",
+        "picomatch": "^4.0.4",
+        "postcss": "^8.5.26",
+        "tar": "^8.0.2",
+        "@rollup/pluginutils": {
+            "picomatch": "2.3.2"
+        },
+        "mammoth": {
+            "@xmldom/xmldom": "^0.8.15"
+        }
+    }
 }
