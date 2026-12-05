@@ -17,6 +17,7 @@ dependencies {
     implementation project(':capacitor-local-notifications')
     implementation project(':capacitor-network')
     implementation project(':capawesome-capacitor-file-picker')
+    implementation project(':capawesome-capacitor-google-sign-in')
 
 }
 

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import express from 'express';
+import { google } from 'googleapis';
 import jwt from 'jsonwebtoken';
 import { supabase } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -20,6 +21,7 @@ import {
     buildSupabaseAuthorizationUrl,
     createOAuthState,
     createPkce,
+    extractGoogleIdTokenIdentity,
     extractProviderIdentity,
     hashOAuthState,
     normalizeProvider,
@@ -102,6 +104,24 @@ const issueAuthToken = (user) =>
 const hashResultCode = (code) => createHash('sha256').update(code, 'utf8').digest('hex');
 
 const jsonError = (res, status, message) => res.status(status).json({ error: message });
+const authError = (status, code, message) => {
+    const error = new Error(message);
+    error.status = status;
+    error.code = code;
+    return error;
+};
+const mapAuthUser = (user) => ({
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    reset_offset_hours: user.reset_offset_hours,
+    timezone_offset_minutes: user.timezone_offset_minutes,
+    penalty_buffer_hours: user.penalty_buffer_hours ?? 3,
+    appearance_settings: user.appearance_settings ?? null,
+    profile_icon: user.profile_icon || 'snowball',
+    tag_colors: user.tag_colors ?? {},
+    study_timer_state: user.study_timer_state ?? null
+});
 const redirectResult = (res, result, returnTo = null) => {
     const url = new URL('/', `${getSafeReturnTo(returnTo)}/`);
     url.searchParams.set('auth', result);
@@ -109,6 +129,32 @@ const redirectResult = (res, result, returnTo = null) => {
 };
 
 const logAudit = (args) => recordAudit(supabase, args);
+
+const resolveProviderUser = async (provider, identityDetails) => {
+    const identity = await findIdentity(supabase, provider, identityDetails.providerUserId);
+    if (identity) return identity.user_id;
+
+    const emailOwner = await findUserByEmail(supabase, identityDetails.email);
+    if (emailOwner) {
+        await logAudit({ userId: emailOwner.id, provider, eventType: 'identity_email_collision' });
+        throw authError(
+            409,
+            'email_conflict',
+            'That email belongs to a different Snowball account. Sign in with that account, then link this provider in Security & Login.'
+        );
+    }
+
+    const base = normalizeUsernameBase(identityDetails.providerUsername);
+    const username = await ensureUniqueUsername(supabase, base);
+    const userId = await createOAuthUser(supabase, {
+        ...identityDetails,
+        provider,
+        username,
+        email: identityDetails.email
+    });
+    await logAudit({ userId, provider, eventType: 'oauth_account_created' });
+    return userId;
+};
 
 const createState = async ({ provider, intent, userId, returnTo }) => {
     const now = new Date().toISOString();
@@ -212,6 +258,38 @@ const exchangeSupabaseCode = async (code, state, provider, config) => {
     return extractProviderIdentity(data.user, provider);
 };
 
+const getGoogleNativeAudiences = () =>
+    [
+        ...new Set(
+            [env('GOOGLE_SIGN_IN_WEB_CLIENT_IDS'), env('GOOGLE_WEB_CLIENT_ID')]
+                .flatMap((value) => String(value || '').split(','))
+                .map((value) => value.trim())
+                .filter(Boolean)
+        )
+    ];
+
+const verifyGoogleNativeIdToken = async (idToken, nonce) => {
+    const audiences = getGoogleNativeAudiences();
+    if (audiences.length === 0) {
+        throw authError(503, 'native_google_not_configured', 'Native Google sign-in is not configured on the server');
+    }
+
+    let payload;
+    try {
+        const client = new google.auth.OAuth2(audiences[0]);
+        const ticket = await client.verifyIdToken({ idToken, audience: audiences });
+        payload = ticket.getPayload();
+    } catch {
+        throw authError(401, 'invalid_google_token', 'Google sign-in token is invalid or expired');
+    }
+
+    try {
+        return extractGoogleIdTokenIdentity(payload, nonce);
+    } catch (error) {
+        throw authError(401, 'invalid_google_token', error.message);
+    }
+};
+
 router.get('/:provider/callback', callbackLimiter, async (req, res) => {
     const provider = normalizeProvider(req.params.provider);
     const rawState = typeof req.query.state === 'string' ? req.query.state : '';
@@ -245,23 +323,7 @@ router.get('/:provider/callback', callbackLimiter, async (req, res) => {
             return redirectResult(res, 'linked', state.return_to);
         }
 
-        const identity = await findIdentity(supabase, provider, identityDetails.providerUserId);
-        let userId = identity?.user_id;
-        if (!identity) {
-            const emailOwner = await findUserByEmail(supabase, identityDetails.email);
-            if (emailOwner) {
-                await logAudit({ userId: emailOwner.id, provider, eventType: 'identity_email_collision' });
-                return redirectResult(res, 'email_conflict', state.return_to);
-            }
-            const base = normalizeUsernameBase(identityDetails.providerUsername);
-            const username = await ensureUniqueUsername(supabase, base);
-            userId = await createOAuthUser(supabase, {
-                ...identityDetails,
-                username,
-                email: identityDetails.email
-            });
-            await logAudit({ userId, provider, eventType: 'oauth_account_created' });
-        }
+        const userId = await resolveProviderUser(provider, identityDetails);
 
         const { data: user, error } = await supabase.from('users').select('id, username').eq('id', userId).single();
         if (error || !user) throw new Error('Snowball account could not be loaded');
@@ -280,7 +342,48 @@ router.get('/:provider/callback', callbackLimiter, async (req, res) => {
         return res.redirect(url.toString());
     } catch (error) {
         await logAudit({ userId: state.user_id || null, provider, eventType: 'oauth_callback_failed' });
-        return redirectResult(res, isUniqueViolation(error) ? 'conflict' : 'error', state.return_to);
+        return redirectResult(
+            res,
+            isUniqueViolation(error) ? 'conflict' : error.code === 'email_conflict' ? 'email_conflict' : 'error',
+            state.return_to
+        );
+    }
+});
+
+router.post('/google/native', startLimiter, async (req, res) => {
+    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken : '';
+    const nonce = typeof req.body?.nonce === 'string' ? req.body.nonce : '';
+    if (
+        idToken.length < 100 ||
+        idToken.length > 8192 ||
+        !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(idToken) ||
+        !/^[A-Za-z0-9_-]{16,128}$/.test(nonce)
+    ) {
+        return jsonError(res, 400, 'Invalid Google sign-in request');
+    }
+
+    try {
+        const identityDetails = await verifyGoogleNativeIdToken(idToken, nonce);
+        const userId = await resolveProviderUser('google', identityDetails);
+        const { data: user, error } = await supabase.from('users').select('*').eq('id', userId).single();
+        if (error || !user) throw new Error('Snowball account could not be loaded');
+
+        const token = issueAuthToken(user);
+        setAuthCookie(res, token);
+        await logAudit({ userId, provider: 'google', eventType: 'oauth_login_succeeded', metadata: { native: true } });
+        return res.json({ token, user: mapAuthUser(user) });
+    } catch (error) {
+        await logAudit({ provider: 'google', eventType: 'oauth_callback_failed', metadata: { native: true } });
+        const uniqueViolation = isUniqueViolation(error);
+        const status = error.status || (uniqueViolation ? 409 : 500);
+        const code = error.code || (uniqueViolation ? 'conflict' : 'native_google_failed');
+        const message =
+            status === 500
+                ? 'Could not complete Google sign-in'
+                : uniqueViolation
+                  ? 'This Google account is already linked to another Snowball account.'
+                  : error.message;
+        return res.status(status).json({ error: message, code });
     }
 });
 

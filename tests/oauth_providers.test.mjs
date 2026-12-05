@@ -4,6 +4,7 @@ import {
     buildSupabaseAuthorizationUrl,
     createOAuthState,
     createPkce,
+    extractGoogleIdTokenIdentity,
     extractProviderIdentity,
     hashOAuthState,
     normalizeProvider,
@@ -125,4 +126,54 @@ test('provider ids, usernames, and fallback email are normalized', () => {
     assert.equal(normalizeUsernameBase(' Name With spaces! '), 'name_with_spaces');
     assert.equal(normalizeUsernameBase(''), 'snowball');
     assert.equal(providerPlaceholderEmail('github', 123), 'github_123@snowball.local');
+});
+
+test('native Google ID token payload maps to the existing identity shape', () => {
+    assert.deepEqual(
+        extractGoogleIdTokenIdentity(
+            {
+                sub: 'google-subject',
+                email: ' Person@Example.COM ',
+                email_verified: true,
+                name: 'Person Example',
+                picture: 'https://img.example/person',
+                nonce: 'nonce-123'
+            },
+            'nonce-123'
+        ),
+        {
+            provider: 'google',
+            providerUserId: 'google-subject',
+            providerEmail: 'person@example.com',
+            email: 'person@example.com',
+            providerUsername: 'Person Example',
+            providerAvatarUrl: 'https://img.example/person'
+        }
+    );
+
+    assert.equal(
+        extractGoogleIdTokenIdentity(
+            { sub: 'google-subject', email: 'person@example.com', email_verified: 'true' },
+            null
+        ).providerUsername,
+        'person'
+    );
+});
+
+test('native Google ID token rejects nonce mismatch and unverified email', () => {
+    const payload = {
+        sub: 'google-subject',
+        email: 'person@example.com',
+        email_verified: true,
+        nonce: 'expected-nonce'
+    };
+    assert.throws(() => extractGoogleIdTokenIdentity(payload, 'wrong-nonce'), /nonce does not match/);
+    assert.throws(
+        () => extractGoogleIdTokenIdentity({ ...payload, email_verified: false }, 'expected-nonce'),
+        /verified email/
+    );
+    assert.throws(
+        () => extractGoogleIdTokenIdentity({ ...payload, sub: '' }, 'expected-nonce'),
+        /stable subject/
+    );
 });

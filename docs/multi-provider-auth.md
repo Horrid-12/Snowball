@@ -58,6 +58,43 @@ Calendar remain distinct: Sign-In does not request Calendar permission, alter
 `google_calendar_tokens`, or force Calendar reconnection. The existing
 Calendar integration still uses its existing backend credentials and flow.
 
+## Native Android Google sign-in
+
+Android uses the Credential Manager account picker through
+`@capawesome/capacitor-google-sign-in`, rather than loading Google OAuth inside
+the WebView. The plugin returns an ID token to
+`POST /api/auth/providers/google/native`; the backend verifies its signature,
+audience, expiry, nonce, and verified email, then maps Google's stable subject
+to the existing `auth_identities` record and issues the normal Snowball session.
+
+Configure all of the following in the same Google Cloud project:
+
+1. **Web OAuth client** — reuse the Supabase Google provider web client when
+   possible. Its public client ID is not a secret:
+   - set it as `VITE_GOOGLE_WEB_CLIENT_ID` when building the frontend;
+   - set it as `GOOGLE_SIGN_IN_WEB_CLIENT_IDS` on the backend (comma-separate
+     additional accepted web client IDs if needed).
+2. **Android OAuth client for every signing key** — package name
+   `com.howwid.snowball` plus the SHA-1 fingerprint for each key that produces
+   installs users will run:
+   - the local debug key, for development builds;
+   - the release upload key, for direct release APK/AAB testing;
+   - the Play App Signing SHA-1 from Play Console, when Play App Signing is on.
+   Missing any one of these causes Credential Manager provider-configuration
+   errors for builds signed with that key.
+3. **OAuth consent screen** — while the app is in Testing, add every test Google
+   account under Audience → Test users.
+
+No client secret, `google-services.json`, or Google API access token is needed
+for authentication-only native sign-in, and no Calendar scopes are requested.
+If `VITE_GOOGLE_WEB_CLIENT_ID` is absent, Android keeps using the existing
+Supabase browser redirect flow. The same browser flow is used as a fallback
+when Credential Manager rejects the selected account (for example, an account
+that is not a consent-screen test user), reports no credential, or reports a
+provider configuration error; a genuine user cancellation does not fall back.
+The native endpoint returns `503` until a backend audience is configured, in
+which case Android also falls back to the browser flow.
+
 ## GitHub OAuth App
 
 Create an OAuth App and register the **Supabase provider callback shown in the
@@ -78,6 +115,8 @@ secret is exposed to the frontend.
 - `GET /api/auth/providers/:provider/start` — begin provider login
 - `GET /api/auth/providers/:provider/callback` — receive Supabase's one-time
   PKCE code and verify the Supabase Auth user
+- `POST /api/auth/providers/google/native` — verify an Android Credential
+  Manager Google ID token and issue a Snowball session
 - `GET /api/auth/providers/:provider/link` — begin authenticated linking
 - `GET /api/auth/providers/identities` — list linked methods
 - `DELETE /api/auth/providers/:provider` — unlink a provider

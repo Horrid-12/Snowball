@@ -60,6 +60,39 @@ export const extractProviderIdentity = (user, provider) => {
     };
 };
 
+export const extractGoogleIdTokenIdentity = (payload, expectedNonce) => {
+    if (!payload || typeof payload !== 'object') {
+        throw new Error('Google ID token payload is invalid');
+    }
+
+    if (expectedNonce && payload.nonce !== expectedNonce) {
+        throw new Error('Google ID token nonce does not match');
+    }
+
+    const providerUserId = String(payload.sub || '').trim();
+    const email = String(payload.email || '').trim().toLowerCase();
+    const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
+
+    if (!providerUserId) {
+        throw new Error('Google ID token did not include a stable subject');
+    }
+    if (!email || !emailVerified) {
+        throw new Error('Google did not return a verified email');
+    }
+
+    return {
+        provider: 'google',
+        providerUserId,
+        providerEmail: email,
+        email,
+        providerUsername:
+            payload.name ||
+            [payload.given_name, payload.family_name].filter(Boolean).join(' ') ||
+            email.split('@')[0],
+        providerAvatarUrl: payload.picture || null
+    };
+};
+
 export const buildSupabaseAuthorizationUrl = ({ supabaseUrl, provider, redirectUri, state, challenge }) => {
     const params = new URLSearchParams({
         provider,

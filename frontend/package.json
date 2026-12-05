@@ -1,7 +1,7 @@
 {
     "name":  "frontend",
     "private":  true,
-    "version":  "8.5.2",
+    "version":  "8.5.4",
     "type":  "module",
     "engines":  {
                     "node":  "\u003e=22"
@@ -32,6 +32,7 @@
                          "@capacitor/local-notifications":  "^8.0.2",
                          "@capacitor/network":  "^8.0.1",
                          "@capawesome/capacitor-file-picker":  "^8.0.2",
+                         "@capawesome/capacitor-google-sign-in":  "^0.1.4",
                          "@material/material-color-utilities":  "^0.4.0",
                          "@tauri-apps/api":  "~2.11.0",
                          "@tauri-apps/plugin-dialog":  "^2.6.0",

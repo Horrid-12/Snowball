@@ -1,5 +1,6 @@
 import { Github } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { isNativeGoogleSignInAvailable, signInWithGoogleNative } from '../services/GoogleSignInService.js';
 import { getApiErrorMessage } from '../utils/api.js';
 import { apiFetch, persistSession, setAuthToken } from '../utils/apiClient.js';
 import { DoodleLayer, SnowballMark } from './Doodles.jsx';
@@ -34,10 +35,7 @@ const AuthModal = ({ onLogin }) => {
         return () => window.removeEventListener('snowball-auth-callback-failed', handleCallbackFailure);
     }, []);
 
-    const handleProviderSignIn = async (provider) => {
-        if (loading) return;
-        setError('');
-        setLoading(true);
+    const startBrowserProviderSignIn = async (provider) => {
         try {
             const query = new URLSearchParams({ return_to: window.location.origin });
             const response = await apiFetch(`/api/auth/providers/${provider}/start?${query}`);
@@ -50,6 +48,72 @@ const AuthModal = ({ onLogin }) => {
             setError(err.message || 'Could not start provider sign-in');
             setLoading(false);
         }
+    };
+
+    const handleProviderSignIn = async (provider) => {
+        if (loading) return;
+        setError('');
+
+        if (provider === 'google' && isNativeGoogleSignInAvailable()) {
+            setLoading(true);
+
+            let nativeSignIn;
+            try {
+                nativeSignIn = await signInWithGoogleNative();
+            } catch (err) {
+                // Non-testers (Testing-mode consent screen), missing
+                // credentials, and provider configuration failures can still
+                // sign in through the browser flow. A genuine user cancel stays put.
+                if (err.fallbackToBrowser) {
+                    await startBrowserProviderSignIn(provider);
+                    return;
+                }
+                if (err.code === 'cancelled') {
+                    setError('Sign-in was cancelled.');
+                } else {
+                    setError(err.message || 'Google sign-in failed. Please try again.');
+                }
+                setLoading(false);
+                return;
+            }
+
+            if (!nativeSignIn) {
+                await startBrowserProviderSignIn(provider);
+                return;
+            }
+
+            try {
+                const response = await apiFetch('/api/auth/providers/google/native', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(nativeSignIn)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.token || !data.user) {
+                    const error = new Error(data.error || 'Google sign-in failed');
+                    error.code = data.code;
+                    throw error;
+                }
+
+                setAuthToken(data.token);
+                persistSession();
+                onLogin(data.user);
+            } catch (err) {
+                if (err.code === 'native_google_not_configured') {
+                    await startBrowserProviderSignIn(provider);
+                } else if (err.code === 'email_conflict') {
+                    setError('That email belongs to a different Snowball account. Sign in with that account, then link Google in Security & Login.');
+                    setLoading(false);
+                } else {
+                    setError(err.message || 'Google sign-in failed. Please try again.');
+                    setLoading(false);
+                }
+            }
+            return;
+        }
+
+        setLoading(true);
+        await startBrowserProviderSignIn(provider);
     };
 
     const handleSubmit = async (e) => {
