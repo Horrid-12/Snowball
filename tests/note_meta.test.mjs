@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+    buildGraph,
+    compareText,
+    DEFAULT_NOTE_META,
+    extractTags,
+    extractWikilinks,
+    filterNotes,
+    getAllNoteTags,
+    getBacklinkSources,
+    getDailyNoteKey,
+    getDailyNoteTitle,
+    getLinkedTitles,
+    NOTE_TEMPLATES,
+    parseNoteContent,
+    serializeNoteContent,
+    sortNotes
+} from '../frontend/src/utils/noteMeta.js';
+import { parseLockedNoteContent } from '../frontend/src/utils/noteSecurity.js';
+
+const note = (id, content, title = id, updatedAt = 0) => ({ id, title, content, updatedAt });
+
+test('legacy notes keep their body and get default metadata', () => {
+    const { meta, body, locked } = parseNoteContent('<p>Hello</p>');
+    assert.equal(body, '<p>Hello</p>');
+    assert.equal(locked, false);
+    assert.deepEqual(meta, DEFAULT_NOTE_META);
+});
+
+test('metadata round-trips without altering the body', () => {
+    const content = serializeNoteContent(
+        { folder: 'Lectures', tags: ['cs', 'week1'], favorite: true, createdAt: 123 },
+        '<h1>Title</h1>'
+    );
+    const parsed = parseNoteContent(content);
+    assert.equal(parsed.body, '<h1>Title</h1>');
+    assert.equal(parsed.meta.folder, 'Lectures');
+    assert.deepEqual(parsed.meta.tags, ['cs', 'week1']);
+    assert.equal(parsed.meta.favorite, true);
+    assert.equal(parsed.meta.createdAt, 123);
+});
+
+test('malformed metadata never hides the note body', () => {
+    const parsed = parseNoteContent('<!--snowball-meta:{not json}--><p>Body</p>');
+    assert.equal(parsed.body, '<p>Body</p>');
+    assert.equal(parsed.meta.folder, DEFAULT_NOTE_META.folder);
+});
+
+test('metadata stays readable outside a locked payload', () => {
+    const payload = '__SNOWBALL_LOCKED_NOTE_V1__{"version":1,"type":"password","salt":"a","cipherText":"b","iv":"c"}';
+    const content = serializeNoteContent({ folder: 'Private', tags: ['secret'] }, payload, { locked: true });
+    const parsed = parseNoteContent(content);
+
+    assert.equal(parsed.locked, true);
+    assert.equal(parsed.meta.folder, 'Private');
+    assert.deepEqual(parsed.meta.tags, ['secret']);
+    const lockedPayload = parseLockedNoteContent(content);
+    assert.equal(lockedPayload.type, 'password');
+    assert.equal(lockedPayload.cipherText, 'b');
+});
+
+test('wikilinks support aliases, sections, and spacing', () => {
+    const links = extractWikilinks('<p>See [[Algorithms]] and [[Linear Algebra#Matrices|matrices]].</p>');
+    assert.deepEqual(links, [
+        { title: 'Algorithms', section: null, alias: null },
+        { title: 'Linear Algebra', section: 'Matrices', alias: 'matrices' }
+    ]);
+});
+
+test('hashtags ignore URL fragments and deduplicate', () => {
+    const tags = extractTags('<p>#cs and #cs/review, see https://example.com/page#section and #os</p>');
+    assert.deepEqual(tags, ['cs', 'cs/review', 'os']);
+});
+
+test('backlinks find the source note and its context', () => {
+    const notes = [
+        note('a', serializeNoteContent({ folder: 'Inbox', tags: [] }, '<p>[[Target]] is useful</p>'), 'Source'),
+        note('b', '<p>Target content</p>', 'Target')
+    ];
+    const backlinks = getBacklinkSources(notes, notes[1]);
+    assert.equal(backlinks.length, 1);
+    assert.equal(backlinks[0].title, 'Source');
+    assert.match(backlinks[0].context, /Target/);
+});
+
+test('graph links notes by title and excludes trash', () => {
+    const notes = [
+        note('a', '<p>[[B]]</p>', 'A'),
+        note('b', '<p>[[A]]</p>', 'B'),
+        note('c', serializeNoteContent({ trashed: true }, '<p>[[A]]</p>'), 'C')
+    ];
+    const graph = buildGraph(notes);
+    assert.deepEqual(graph.nodes.map((entry) => entry.title).sort(), ['A', 'B']);
+    assert.equal(graph.edges.length, 1);
+
+    const local = buildGraph(notes, { focusId: 'a' });
+    assert.deepEqual(local.nodes.map((entry) => entry.title).sort(), ['A', 'B']);
+});
+
+test('broken links are reported with their sources', () => {
+    const notes = [note('a', '<p>[[Missing Note]]</p>', 'A'), note('b', '<p>[[Missing Note]]</p>', 'B')];
+    const broken = getLinkedTitles(notes);
+    assert.equal(broken.length, 1);
+    assert.equal(broken[0].title, 'Missing Note');
+    assert.deepEqual(broken[0].sources.sort(), ['a', 'b']);
+});
+
+test('tag counts merge properties and inline hashtags', () => {
+    const notes = [note('a', serializeNoteContent({ tags: ['cs'] }, '<p>#cs #os</p>')), note('b', '<p>#os</p>')];
+    const tags = getAllNoteTags(notes);
+    assert.equal(tags.find((entry) => entry.tag === 'cs').count, 1);
+    assert.equal(tags.find((entry) => entry.tag === 'os').count, 2);
+});
+
+test('filters cover trash, favorites, folders, tags, and search', () => {
+    const notes = [
+        note('a', serializeNoteContent({ folder: 'CS', tags: ['algo'], favorite: true }, '<p>Graphs</p>'), 'Graphs'),
+        note('b', serializeNoteContent({ folder: 'Math' }, '<p>Matrices</p>'), 'Matrices'),
+        note('c', serializeNoteContent({ trashed: true }, '<p>Old</p>'), 'Old')
+    ];
+
+    assert.deepEqual(
+        filterNotes(notes).map((entry) => entry.id),
+        ['a', 'b']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { view: 'trash' }).map((entry) => entry.id),
+        ['c']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { view: 'favorites' }).map((entry) => entry.id),
+        ['a']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { view: 'folder', folder: 'Math' }).map((entry) => entry.id),
+        ['b']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { view: 'tag', tag: 'algo' }).map((entry) => entry.id),
+        ['a']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { search: 'matrices' }).map((entry) => entry.id),
+        ['b']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { search: 'algo' }).map((entry) => entry.id),
+        ['a']
+    );
+});
+
+test('sorting is stable for updated, created, and title', () => {
+    const notes = [
+        note('a', serializeNoteContent({ createdAt: 10 }, '<p>A</p>'), 'Zulu', 5),
+        note('b', serializeNoteContent({ createdAt: 20 }, '<p>B</p>'), 'Alpha', 9)
+    ];
+    assert.deepEqual(
+        sortNotes(notes, 'updated').map((entry) => entry.id),
+        ['b', 'a']
+    );
+    assert.deepEqual(
+        sortNotes(notes, 'created').map((entry) => entry.id),
+        ['b', 'a']
+    );
+    assert.deepEqual(
+        sortNotes(notes, 'title').map((entry) => entry.id),
+        ['b', 'a']
+    );
+});
+
+test('daily note keys and titles use local calendar dates', () => {
+    const date = new Date(2026, 0, 5);
+    assert.equal(getDailyNoteKey(date), '2026-01-05');
+    assert.equal(getDailyNoteTitle(date), 'Daily 2026-01-05');
+});
+
+test('every template has a unique id and real body', () => {
+    const ids = new Set();
+    NOTE_TEMPLATES.forEach((template) => {
+        assert.ok(template.label);
+        assert.ok(template.body.length > 0);
+        assert.equal(ids.has(template.id), false);
+        ids.add(template.id);
+    });
+});
+
+test('compareText normalises case and whitespace', () => {
+    assert.equal(compareText('  Linear   Algebra '), 'linear algebra');
+});

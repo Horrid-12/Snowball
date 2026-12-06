@@ -1,25 +1,28 @@
-import { useState, useEffect } from 'react';
-import { StickyNote, Save, Trash2, ChevronDown, ChevronUp, Maximize2, Lock } from 'lucide-react';
-import { clearNoteDeletionMark, db, getPendingNoteDeleteIds, getPendingNoteUpdateIds, queueMutation } from '../db/db';
-import { useOnline } from '../context/OnlineContext';
-import { apiFetch } from '../utils/apiClient.js';
-import { API_URL } from '../config.js';
-import ExpandedNotes from './ExpandedNotes';
-import { parseLockedNoteContent } from '../utils/noteSecurity.js';
 import DOMPurify from 'dompurify';
+import { ChevronDown, ChevronUp, Lock, Maximize2, Save, StickyNote, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { API_URL } from '../config.js';
+import { useOnline } from '../context/OnlineContext';
+import { clearNoteDeletionMark, db, getPendingNoteDeleteIds, getPendingNoteUpdateIds, queueMutation } from '../db/db';
+import { apiFetch } from '../utils/apiClient.js';
 import { isEffectivelyEmptyHtml } from '../utils/htmlUtils.js';
+import { parseNoteContent, serializeNoteContent } from '../utils/noteMeta.js';
+import { parseLockedNoteContent } from '../utils/noteSecurity.js';
+import NotesWorkspace from './notes/NotesWorkspace.jsx';
 import { SkeletonBox } from './Skeletons.jsx';
 
 // Helper to strip HTML tags for the small textarea view 🧹
 const stripHtml = (html) => {
-    const tmp = document.createElement("DIV");
+    const tmp = document.createElement('DIV');
     tmp.innerHTML = DOMPurify.sanitize(html || '');
     return tmp.textContent || '';
 };
 
-const hasRichNoteContent = (html) => /<(img|figure|a|strong|b|em|i|u|ul|ol|li|blockquote|h[1-6]|code|pre|p|br)\b/i.test(html || '');
+const hasRichNoteContent = (html) =>
+    /<(img|figure|a|strong|b|em|i|u|ul|ol|li|blockquote|h[1-6]|code|pre|p|br)\b/i.test(html || '');
 const DEFAULT_NOTE_TITLE = 'Notes';
 const getNoteLockInfo = (content) => parseLockedNoteContent(content);
+const readNoteBody = (content) => parseNoteContent(content).body;
 
 const Notes = () => {
     const isOnline = useOnline();
@@ -36,20 +39,24 @@ const Notes = () => {
     const [activeNoteLocked, setActiveNoteLocked] = useState(false);
 
     useEffect(() => {
-        window.dispatchEvent(new CustomEvent('snowball-notes-editor-visibility', {
-            detail: {
-                open: showExpanded,
-                title: activeNoteTitle
-            }
-        }));
+        window.dispatchEvent(
+            new CustomEvent('snowball-notes-editor-visibility', {
+                detail: {
+                    open: showExpanded,
+                    title: activeNoteTitle
+                }
+            })
+        );
 
         return () => {
-            window.dispatchEvent(new CustomEvent('snowball-notes-editor-visibility', {
-                detail: {
-                    open: false,
-                    title: ''
-                }
-            }));
+            window.dispatchEvent(
+                new CustomEvent('snowball-notes-editor-visibility', {
+                    detail: {
+                        open: false,
+                        title: ''
+                    }
+                })
+            );
         };
     }, [activeNoteTitle, showExpanded]);
 
@@ -62,8 +69,9 @@ const Notes = () => {
             if (cached) {
                 setActiveNoteId(currentId);
                 // Strip HTML for the small view 🧼
-                setRawContent(cached.content || '');
-                setContent(getNoteLockInfo(cached.content) ? '' : stripHtml(cached.content || ''));
+                const body = readNoteBody(cached.content);
+                setRawContent(body);
+                setContent(getNoteLockInfo(cached.content) ? '' : stripHtml(body));
                 setActiveNoteTitle(cached.title || 'Untitled');
                 setLastSaved(new Date(cached.updatedAt || Date.now()));
                 setHasLocalEdits(false);
@@ -77,8 +85,9 @@ const Notes = () => {
                 const latest = allLocal.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
                 localStorage.setItem('snowball_active_note_id', latest.id);
                 setActiveNoteId(latest.id);
-                setRawContent(latest.content || '');
-                setContent(getNoteLockInfo(latest.content) ? '' : stripHtml(latest.content || ''));
+                const latestBody = readNoteBody(latest.content);
+                setRawContent(latestBody);
+                setContent(getNoteLockInfo(latest.content) ? '' : stripHtml(latestBody));
                 setActiveNoteTitle(latest.title || 'Untitled');
                 setLastSaved(new Date(latest.updatedAt || Date.now()));
                 setActiveNoteLocked(Boolean(getNoteLockInfo(latest.content)));
@@ -93,7 +102,7 @@ const Notes = () => {
             }
             setHasLocalEdits(false);
         } catch (err) {
-            console.error("Failed to fetch notes", err);
+            console.error('Failed to fetch notes', err);
         } finally {
             setLoading(false);
         }
@@ -138,7 +147,12 @@ const Notes = () => {
                             const localNotes = await db.notes.toArray();
                             for (const localNote of localNotes) {
                                 const localId = String(localNote.id);
-                                if (localNote.syncedAt && !cloudIds.has(localId) && !pendingUpdateIds.has(localId) && !deletedIds.has(localId)) {
+                                if (
+                                    localNote.syncedAt &&
+                                    !cloudIds.has(localId) &&
+                                    !pendingUpdateIds.has(localId) &&
+                                    !deletedIds.has(localId)
+                                ) {
                                     await db.notes.delete(localId);
                                     await db.noteSecrets.delete(localId);
                                 }
@@ -150,7 +164,7 @@ const Notes = () => {
                     }
                 }
             } catch (err) {
-                console.warn("Cloud pre-fetch failed:", err);
+                console.warn('Cloud pre-fetch failed:', err);
             }
         };
 
@@ -163,8 +177,8 @@ const Notes = () => {
         window.addEventListener('snowball-sync-complete', handleSync);
         window.addEventListener('snowball-active-note-changed', handleActiveNoteChanged);
         window.addEventListener('snowball-refresh-required', handleRefreshRequired);
-        
-        // Listen for when ExpandedNotes closes or changes tab
+
+        // The notes workspace dispatches this event when the active note changes.
         const handleStorage = (e) => {
             if (e.key === 'snowball_active_note_id') {
                 fetchNote();
@@ -201,8 +215,17 @@ const Notes = () => {
         }
         setSaving(true);
         try {
+            const existingRecord = await db.notes.get(activeNoteId);
+            const existingMeta = parseNoteContent(existingRecord?.content).meta;
+            const storedContent = serializeNoteContent(existingMeta, text);
+
             // Optimistic Save to local DB
-            await db.notes.put({ id: activeNoteId, content: text, title: activeNoteTitle, updatedAt: Date.now() });
+            await db.notes.put({
+                id: activeNoteId,
+                content: storedContent,
+                title: activeNoteTitle,
+                updatedAt: Date.now()
+            });
             await clearNoteDeletionMark(activeNoteId);
             setLastSaved(new Date());
             setHasLocalEdits(false);
@@ -210,7 +233,7 @@ const Notes = () => {
             const payload = {
                 note_id: activeNoteId,
                 title: activeNoteTitle,
-                content: text
+                content: storedContent
             };
 
             // Cloud sync
@@ -245,7 +268,7 @@ const Notes = () => {
                 console.error(`Note save rejected (HTTP ${res.status})`);
             }
         } catch (err) {
-            console.error("Failed to save note", err);
+            console.error('Failed to save note', err);
         } finally {
             setSaving(false);
         }
@@ -266,15 +289,17 @@ const Notes = () => {
     const showRichPreview = isRichNote;
 
     return (
-        <div style={{
-            background: 'var(--bg-card)',
-            borderRadius: 'var(--radius)',
-            border: '1px solid var(--border-color)',
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
-        }}>
+        <div
+            style={{
+                background: 'var(--bg-card)',
+                borderRadius: 'var(--radius)',
+                border: '1px solid var(--border-color)',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
+            }}
+        >
             <div
                 onClick={() => setIsExpanded(!isExpanded)}
                 style={{
@@ -294,15 +319,22 @@ const Notes = () => {
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     {saving ? (
-                        <span style={{ fontSize: '0.65rem', color: 'var(--accent-color)', fontWeight: '500' }}>Saving...</span>
+                        <span style={{ fontSize: '0.65rem', color: 'var(--accent-color)', fontWeight: '500' }}>
+                            Saving...
+                        </span>
                     ) : hasLocalEdits ? (
                         <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', opacity: 0.85 }}>
                             Unsaved changes
                         </span>
-                    ) : lastSaved && (
-                        <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', opacity: 0.6 }} title={`Last saved at ${lastSaved.toLocaleTimeString()}`}>
-                            Saved
-                        </span>
+                    ) : (
+                        lastSaved && (
+                            <span
+                                style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', opacity: 0.6 }}
+                                title={`Last saved at ${lastSaved.toLocaleTimeString()}`}
+                            >
+                                Saved
+                            </span>
+                        )
                     )}
                     <button
                         onClick={(e) => {
@@ -328,14 +360,20 @@ const Notes = () => {
                 </div>
             </div>
 
-                    {showExpanded && (
-                        <ExpandedNotes onClose={() => setShowExpanded(false)} initialContent={content} />
-            )}
+            {showExpanded && <NotesWorkspace onClose={() => setShowExpanded(false)} initialContent={content} />}
 
             {isExpanded && (
                 <div style={{ padding: '0.75rem' }}>
                     {loading ? (
-                        <div style={{ padding: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.65rem', minHeight: '180px' }}>
+                        <div
+                            style={{
+                                padding: '0.5rem',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '0.65rem',
+                                minHeight: '180px'
+                            }}
+                        >
                             <SkeletonBox width="92%" height="14px" />
                             <SkeletonBox width="78%" height="14px" />
                             <SkeletonBox width="85%" height="14px" />
@@ -345,20 +383,32 @@ const Notes = () => {
                     ) : (
                         <>
                             {!activeNoteId ? (
-                                <div style={{
-                                    minHeight: '180px',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    textAlign: 'center',
-                                    color: 'var(--text-secondary)',
-                                    gap: '0.9rem'
-                                }}>
+                                <div
+                                    style={{
+                                        minHeight: '180px',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        textAlign: 'center',
+                                        color: 'var(--text-secondary)',
+                                        gap: '0.9rem'
+                                    }}
+                                >
                                     <StickyNote size={24} style={{ opacity: 0.45 }} />
                                     <div>
-                                        <div style={{ fontSize: '0.9rem', fontWeight: '600', color: 'var(--text-primary)' }}>No note selected</div>
-                                        <div style={{ fontSize: '0.8rem', marginTop: '0.35rem' }}>Open the full editor and create a tab when you want one.</div>
+                                        <div
+                                            style={{
+                                                fontSize: '0.9rem',
+                                                fontWeight: '600',
+                                                color: 'var(--text-primary)'
+                                            }}
+                                        >
+                                            No note selected
+                                        </div>
+                                        <div style={{ fontSize: '0.8rem', marginTop: '0.35rem' }}>
+                                            Open the full editor and create a tab when you want one.
+                                        </div>
                                     </div>
                                     <button
                                         type="button"
@@ -381,23 +431,39 @@ const Notes = () => {
                                     </button>
                                 </div>
                             ) : activeNoteLocked ? (
-                                <div style={{
-                                    minHeight: '180px',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    textAlign: 'center',
-                                    background: 'var(--notes-bg)',
-                                    border: '1px solid var(--border-color)',
-                                    borderRadius: '0.9rem',
-                                    gap: '0.8rem',
-                                    padding: '1rem'
-                                }}>
+                                <div
+                                    style={{
+                                        minHeight: '180px',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        textAlign: 'center',
+                                        background: 'var(--notes-bg)',
+                                        border: '1px solid var(--border-color)',
+                                        borderRadius: '0.9rem',
+                                        gap: '0.8rem',
+                                        padding: '1rem'
+                                    }}
+                                >
                                     <Lock size={22} style={{ color: 'var(--accent-color)' }} />
                                     <div>
-                                        <div style={{ fontSize: '0.9rem', fontWeight: '600', color: 'var(--text-primary)' }}>Locked note</div>
-                                        <div style={{ fontSize: '0.78rem', marginTop: '0.35rem', color: 'var(--text-secondary)' }}>
+                                        <div
+                                            style={{
+                                                fontSize: '0.9rem',
+                                                fontWeight: '600',
+                                                color: 'var(--text-primary)'
+                                            }}
+                                        >
+                                            Locked note
+                                        </div>
+                                        <div
+                                            style={{
+                                                fontSize: '0.78rem',
+                                                marginTop: '0.35rem',
+                                                color: 'var(--text-secondary)'
+                                            }}
+                                        >
                                             Open the full editor to unlock or manage this note.
                                         </div>
                                     </div>
@@ -421,8 +487,16 @@ const Notes = () => {
                                         className="notes-rich-preview"
                                         dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(rawContent) }}
                                     />
-                                    <div style={{ marginTop: '0.75rem', fontSize: '0.72rem', color: 'var(--text-secondary)', opacity: 0.8 }}>
-                                        Rich content preview. Open the expanded editor to modify attachments and formatting.
+                                    <div
+                                        style={{
+                                            marginTop: '0.75rem',
+                                            fontSize: '0.72rem',
+                                            color: 'var(--text-secondary)',
+                                            opacity: 0.8
+                                        }}
+                                    >
+                                        Rich content preview. Open the expanded editor to modify attachments and
+                                        formatting.
                                     </div>
                                 </div>
                             ) : (
@@ -453,7 +527,16 @@ const Notes = () => {
                                     }}
                                 />
                             )}
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem', paddingTop: '0.5rem', borderTop: '1px solid var(--border-color)' }}>
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    marginTop: '0.75rem',
+                                    paddingTop: '0.5rem',
+                                    borderTop: '1px solid var(--border-color)'
+                                }}
+                            >
                                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                                     <button
                                         onClick={() => saveNote(content)}
@@ -471,7 +554,13 @@ const Notes = () => {
                                             cursor: widgetReadOnly ? 'not-allowed' : 'pointer',
                                             opacity: widgetReadOnly ? 0.5 : 1
                                         }}
-                                        title={!activeNoteId ? "Open full editor" : widgetReadOnly ? "Rich or locked notes are edited in the full editor" : "Manual Save"}
+                                        title={
+                                            !activeNoteId
+                                                ? 'Open full editor'
+                                                : widgetReadOnly
+                                                  ? 'Rich or locked notes are edited in the full editor'
+                                                  : 'Manual Save'
+                                        }
                                     >
                                         <Save size={12} /> Save
                                     </button>
@@ -520,6 +609,5 @@ const Notes = () => {
         </div>
     );
 };
-
 
 export default Notes;

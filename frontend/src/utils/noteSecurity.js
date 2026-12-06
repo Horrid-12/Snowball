@@ -39,22 +39,13 @@ const randomBytes = (size) => {
     return bytes;
 };
 
-const _importAesKey = async (rawKeyBytes) => cryptoObject().subtle.importKey(
-    'raw',
-    rawKeyBytes,
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt', 'decrypt']
-);
+const _importAesKey = async (rawKeyBytes) =>
+    cryptoObject().subtle.importKey('raw', rawKeyBytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 
 const derivePasswordKey = async (password, saltBytes) => {
-    const material = await cryptoObject().subtle.importKey(
-        'raw',
-        encoder.encode(password),
-        'PBKDF2',
-        false,
-        ['deriveKey']
-    );
+    const material = await cryptoObject().subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, [
+        'deriveKey'
+    ]);
 
     return cryptoObject().subtle.deriveKey(
         {
@@ -72,11 +63,7 @@ const derivePasswordKey = async (password, saltBytes) => {
 
 const encryptWithKey = async (html, key) => {
     const iv = randomBytes(12);
-    const cipherBuffer = await cryptoObject().subtle.encrypt(
-        { name: 'AES-GCM', iv },
-        key,
-        encoder.encode(html)
-    );
+    const cipherBuffer = await cryptoObject().subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(html));
 
     return {
         iv: bytesToBase64(iv),
@@ -97,12 +84,19 @@ const decryptWithKey = async ({ cipherText, iv }, key) => {
 const stringifyLockedPayload = (payload) => `${LOCK_PREFIX}${JSON.stringify(payload)}`;
 
 export const parseLockedNoteContent = (content) => {
-    if (typeof content !== 'string' || !content.startsWith(LOCK_PREFIX)) {
+    if (typeof content !== 'string') {
+        return null;
+    }
+
+    // Note metadata may be stored as a leading HTML comment so folders/tags
+    // stay searchable for locked notes.
+    const lockIndex = content.indexOf(LOCK_PREFIX);
+    if (lockIndex === -1) {
         return null;
     }
 
     try {
-        const parsed = JSON.parse(content.slice(LOCK_PREFIX.length));
+        const parsed = JSON.parse(content.slice(lockIndex + LOCK_PREFIX.length));
         if (!parsed?.type || !parsed?.cipherText || !parsed?.iv) {
             return null;
         }
