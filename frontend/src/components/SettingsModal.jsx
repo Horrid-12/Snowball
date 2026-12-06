@@ -30,6 +30,7 @@ import { desktopUpdateService } from '../services/DesktopUpdateService.js';
 import { discordPresenceService } from '../services/DiscordPresenceService.js';
 import { notificationService } from '../services/NotificationService.js';
 import { apiFetch } from '../utils/apiClient.js';
+import { islandActivityService } from '../services/IslandActivityService.js';
 import { nativeConfirm } from '../utils/confirm.js';
 import { DASHBOARD_CARD_CONFIG, getStoredCardPreferences, saveCardPreferences } from '../utils/dashboardCards.js';
 import { PROFILE_ICON_PRESETS, ProfileIcon } from '../utils/profileIcons.jsx';
@@ -237,6 +238,7 @@ const SettingsModal = ({
     const [saveMessage, setSaveMessage] = useState('');
     const [platform, setPlatform] = useState('web');
     const [notificationsEnabled, setNotificationsEnabled] = useState(() => notificationService.loadSettings().enabled);
+    const [dynamicIslandEnabled, setDynamicIslandEnabled] = useState(() => islandActivityService.isEnabled());
     const [habitReminderTime, setHabitReminderTime] = useState(
         () => notificationService.loadSettings().habitReminderTime
     );
@@ -820,6 +822,10 @@ const SettingsModal = ({
         setGoogleCalendarAlerts(enabled);
         // Re-check immediately when switched back on instead of waiting a full interval.
         if (enabled) window.dispatchEvent(new Event('snowball-gcal-watch-nudge'));
+    };
+
+    const handleDynamicIslandToggle = (enabled) => {
+        setDynamicIslandEnabled(islandActivityService.setEnabled(enabled));
     };
 
     useEffect(() => {
@@ -1902,6 +1908,55 @@ const SettingsModal = ({
                                             ? ''
                                             : ' Enable notifications above to also get an OS notification.'}
                                     </div>
+
+                                    {(isNativeAndroidRuntime || isAndroidPreview) && (
+                                        <>
+                                            <button
+                                                onClick={() =>
+                                                    handleDynamicIslandToggle(!dynamicIslandEnabled)
+                                                }
+                                                style={{
+                                                    width: '100%',
+                                                    padding: '0.75rem',
+                                                    borderRadius: '0.75rem',
+                                                    background: dynamicIslandEnabled
+                                                        ? 'color-mix(in srgb, var(--accent-color) 14%, transparent)'
+                                                        : 'var(--bg-secondary)',
+                                                    color: 'var(--text-primary)',
+                                                    border: `1px solid ${dynamicIslandEnabled ? 'var(--accent-color)' : 'var(--border-color)'}`,
+                                                    fontWeight: '600',
+                                                    cursor: 'pointer',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'space-between',
+                                                    gap: '0.5rem'
+                                                }}
+                                            >
+                                                <span>Dynamic island</span>
+                                                <span
+                                                    style={{
+                                                        fontSize: '0.75rem',
+                                                        color: dynamicIslandEnabled
+                                                            ? 'var(--accent-color)'
+                                                            : 'var(--text-secondary)'
+                                                    }}
+                                                >
+                                                    {dynamicIslandEnabled ? 'On' : 'Off'}
+                                                </span>
+                                            </button>
+
+                                            <div
+                                                style={{
+                                                    fontSize: '0.75rem',
+                                                    color: 'var(--text-secondary)',
+                                                    lineHeight: 1.5
+                                                }}
+                                            >
+                                                Shows the running timer in the Android live activity / Origin
+                                                Island. Turn this off to keep the timer only inside Snowball.
+                                            </div>
+                                        </>
+                                    )}
 
                                     <div
                                         style={{

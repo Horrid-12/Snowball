@@ -38,6 +38,7 @@ import {
     verifyBiometricUnlock
 } from '../utils/noteSecurity.js';
 import { isEffectivelyEmptyHtml } from '../utils/htmlUtils.js';
+import RunningTimerChip from './RunningTimerChip.jsx';
 
 const DEFAULT_UNLOCK_FORM = {
     password: '',
@@ -1066,6 +1067,8 @@ const ExpandedNotes = ({ onClose, initialContent }) => {
                         </button>
                     </div>
 
+                    <RunningTimerChip />
+
                     <div className="expanded-notes-close-rail" style={{ 
                         display: 'flex', alignItems: 'center', padding: '0 0.5rem',
                         borderLeft: '1px solid var(--border-color)', 
@@ -1318,6 +1321,37 @@ const ExpandedNotes = ({ onClose, initialContent }) => {
                         padding: 0.15rem 0.35rem;
                     }
                     .hover-bg:hover { background: var(--bg-secondary) !important; }
+                    .running-timer-chip {
+                        display: flex;
+                        align-items: center;
+                        gap: 0.4rem;
+                        flex-shrink: 0;
+                        margin-right: 0.5rem;
+                        padding: 0.35rem 0.7rem;
+                        border-radius: 999px;
+                        border: 1px solid color-mix(in srgb, var(--accent-color) 40%, var(--border-color));
+                        background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+                        color: var(--text-primary);
+                        font-size: 0.8rem;
+                        font-weight: 600;
+                        line-height: 1;
+                        white-space: nowrap;
+                    }
+                    .running-timer-chip svg { color: var(--accent-color); flex-shrink: 0; }
+                    .running-timer-chip-subject {
+                        max-width: 110px;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        color: var(--text-secondary);
+                    }
+                    .running-timer-chip-count {
+                        color: var(--text-secondary);
+                        font-size: 0.72rem;
+                    }
+                    .running-timer-chip-clock {
+                        color: var(--accent-color);
+                        font-variant-numeric: tabular-nums;
+                    }
                     @media (max-width: 768px) {
                         .expanded-notes-overlay {
                             padding: 0 !important;
@@ -1366,6 +1400,9 @@ const ExpandedNotes = ({ onClose, initialContent }) => {
                         }
                         .expanded-notes-tab {
                             max-width: 138px !important;
+                        }
+                        .running-timer-chip {
+                            display: none !important;
                         }
                         .dropdown-menu {
                             max-width: min(92vw, 22rem) !important;

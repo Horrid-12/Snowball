@@ -904,6 +904,9 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     useEffect(() => {
         timerControlsRef.current = timerControls;
         localStorage.setItem(CONTROLS_KEY, JSON.stringify(timerControls));
+        // Lets always-mounted (but independently lazy-loaded) surfaces such as
+        // the Notes topbar reflect pause/resume immediately.
+        window.dispatchEvent(new Event('snowball-study-timer-controls-changed'));
     }, [timerControls]);
 
     useEffect(() => {

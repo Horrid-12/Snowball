@@ -10,9 +10,19 @@ const inFlight = new Set();
 const generations = new Map();
 const previewKinds = new Set();
 const sweptEmptyKinds = new Set();
+const ISLAND_ENABLED_KEY = 'snowball_dynamic_island_enabled';
 let permissionDenied = false;
 let actionListener = null;
 let capabilitiesCache = null;
+
+const isIslandEnabled = () => {
+    if (typeof window === 'undefined') return true;
+    try {
+        return window.localStorage.getItem(ISLAND_ENABLED_KEY) !== 'false';
+    } catch {
+        return true;
+    }
+};
 
 function bumpGeneration(key) {
     const next = (generations.get(key) || 0) + 1;
@@ -62,7 +72,35 @@ function normalize(input) {
 }
 
 export const islandActivityService = {
+    isEnabled() {
+        return isIslandEnabled();
+    },
+
+    setEnabled(enabled) {
+        const next = Boolean(enabled);
+        try {
+            window.localStorage.setItem(ISLAND_ENABLED_KEY, next ? 'true' : 'false');
+        } catch {
+            // Storage unavailable; the in-memory service still honours the
+            // current call until the page reloads.
+        }
+        if (!next) {
+            // Dismiss an island that is already showing.
+            this.end('deepWork', 'deepWork').catch(() => {});
+        }
+        try {
+            window.dispatchEvent(new Event('snowball-dynamic-island-changed'));
+        } catch {
+            // Non-browser runtime.
+        }
+        return next;
+    },
+
     async sync(input = {}, { skipPreview = false } = {}) {
+        if (!isIslandEnabled()) {
+            await this.end(input.key || 'deepWork', input.kind);
+            return;
+        }
         const session = normalize(input);
         if (!session.title || session.state === 'completed') {
             await this.end(session.key, session.kind);
@@ -124,6 +162,12 @@ export const islandActivityService = {
     },
 
     async syncGroup(kind = 'deepWork', inputs = []) {
+        if (!isIslandEnabled()) {
+            // Also used when the setting is switched off mid-session, so any
+            // surface already showing must be dismissed, not just skipped.
+            await this.end(kind, kind);
+            return;
+        }
         const normalized = inputs
             .map((item) => normalize({ ...item, kind }))
             .filter((s) => s.title && s.state !== 'completed');
