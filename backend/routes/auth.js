@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { supabase } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
-import { revokeToken } from '../middleware/sessionStore.js';
+import { revokeToken, revokeUserTokens } from '../middleware/sessionStore.js';
 import { validate, schemas } from '../middleware/validate.js';
 import { clearUserOffsetCache, withUserLock } from '../utils.js';
 
@@ -447,6 +447,115 @@ router.put('/me', requireAuth, validate(schemas.userSettings), async (req, res, 
             next(err);
         }
     });
+});
+
+// Tables that hold user-owned rows. Deleting an account must remove these
+// before the users row, since most of them are not guaranteed to declare
+// ON DELETE CASCADE in the deployed schema. Missing tables/columns are
+// tolerated so this keeps working in partially migrated environments.
+const TOLERATED_MISSING_RELATION_CODES = new Set([
+    '42P01', // Postgres: relation missing
+    '42703', // Postgres: column missing
+    'PGRST204', // PostgREST: column not in schema cache
+    'PGRST205' // PostgREST: table not in schema cache
+]);
+
+const deleteAccountRowsForUser = async (table, column, userId) => {
+    const { error } = await supabase.from(table).delete().eq(column, userId);
+    if (error && !TOLERATED_MISSING_RELATION_CODES.has(error.code)) {
+        throw error;
+    }
+};
+
+const deleteAccountRows = async (userId) => {
+    // Children first where a FK may exist without cascade, then parents.
+    // Independent deletions run in parallel so a slow remote database does
+    // not push the request past the serverless execution limit.
+    await Promise.all(
+        [
+            ['friend_messages', 'sender_id'],
+            ['friend_presence', 'user_id'],
+            ['tasks', 'user_id'],
+            ['notes', 'user_id'],
+            ['habit_logs', 'user_id'],
+            ['activity_logs', 'user_id'],
+            ['daily_productivity', 'user_id'],
+            ['study_sessions', 'user_id'],
+            ['spotify_tokens', 'user_id'],
+            ['spotify_credentials', 'user_id'],
+            ['calendar_events', 'user_id'],
+            ['calendar_sync_changes', 'user_id'],
+            ['calendar_sync_state', 'user_id'],
+            ['google_calendar_tokens', 'user_id'],
+            ['auth_oauth_states', 'user_id'],
+            ['auth_oauth_results', 'user_id'],
+            ['auth_identities', 'user_id']
+        ].map(([table, column]) => deleteAccountRowsForUser(table, column, userId))
+    );
+
+    await deleteAccountRowsForUser('friendships', 'requester_id', userId);
+    await deleteAccountRowsForUser('friendships', 'addressee_id', userId);
+    await deleteAccountRowsForUser('habits', 'user_id', userId);
+};
+
+// Delete account (irreversible)
+router.delete('/account', authRateLimit, requireAuth, validate(schemas.deleteAccount), async (req, res, next) => {
+    try {
+        const { password, confirm } = req.validatedBody;
+
+        const { data: user, error } = await supabase
+            .from('users')
+            .select('id, username, email, password, password_enabled')
+            .eq('id', req.user.id)
+            .single();
+
+        if (error || !user) {
+            return res.status(404).json({ error: 'User not found' });
+        }
+
+        const requiresPassword = user.password_enabled !== false && Boolean(user.password);
+        if (requiresPassword) {
+            const passwordMatches = password && (await bcrypt.compare(password, user.password));
+            if (!passwordMatches) {
+                return res.status(401).json({ error: 'Password confirmation is incorrect' });
+            }
+        } else if (String(confirm || '').trim() !== String(user.username)) {
+            return res.status(400).json({ error: 'Type your username to confirm account deletion' });
+        }
+
+        await deleteAccountRows(req.user.id);
+
+        // Support requests are keyed by the submitted identifier rather than
+        // user_id, so remove the user's identifying rows explicitly.
+        const identifiers = [user.username, user.email].filter(Boolean);
+        if (identifiers.length > 0) {
+            const { error: supportError } = await supabase
+                .from('support_requests')
+                .delete()
+                .in('user_identifier', identifiers);
+            if (supportError && !TOLERATED_MISSING_RELATION_CODES.has(supportError.code)) {
+                throw supportError;
+            }
+        }
+
+        const { data: deleted, error: deleteError } = await supabase
+            .from('users')
+            .delete()
+            .eq('id', req.user.id)
+            .select('id');
+
+        if (deleteError) throw deleteError;
+        if (!deleted?.length) {
+            return res.status(500).json({ error: 'Could not delete account' });
+        }
+
+        await revokeToken(req.user.jti, req.user.exp);
+        await revokeUserTokens(req.user.id);
+        clearAuthCookie(res);
+        res.json({ message: 'Account deleted' });
+    } catch (err) {
+        next(err);
+    }
 });
 
 // Logout

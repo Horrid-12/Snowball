@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import { isTokenRevoked } from './sessionStore.js';
+import { getUserSentinelJti, isTokenRevoked } from './sessionStore.js';
 import { getAnonClient } from '../db.js';
 
 const getEnv = (name) => {
@@ -47,8 +47,11 @@ export const requireAuth = async (req, res, next) => {
 
     try {
         const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
-        const revoked = await isTokenRevoked(decoded.jti);
-        if (revoked) {
+        const [revoked, userRevoked] = await Promise.all([
+            isTokenRevoked(decoded.jti),
+            isTokenRevoked(getUserSentinelJti(decoded.id))
+        ]);
+        if (revoked || userRevoked) {
             return res.status(401).json({ error: 'Unauthorized: Session expired' });
         }
 

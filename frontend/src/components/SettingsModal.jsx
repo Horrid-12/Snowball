@@ -288,6 +288,8 @@ const SettingsModal = ({
     const [authMessage, setAuthMessage] = useState('');
     const [newAuthPassword, setNewAuthPassword] = useState('');
     const [confirmAuthPassword, setConfirmAuthPassword] = useState('');
+    const [deleteAccountPassword, setDeleteAccountPassword] = useState('');
+    const [deleteAccountConfirm, setDeleteAccountConfirm] = useState('');
     // Phone/Android accordion: exactly one category is open at a time.
     const [expandedSection, setExpandedSection] = useState('general');
     const [appBuildInfo, setAppBuildInfo] = useState({
@@ -402,6 +404,49 @@ const SettingsModal = ({
         } catch (error) {
             setAuthMessage(error.message || 'Could not save password.');
         } finally {
+            setAuthBusy('');
+        }
+    };
+
+    const handleDeleteAccount = async () => {
+        const confirmed = await nativeConfirm(
+            'Delete your Snowball account permanently? All tasks, notes, habits, calendar events, and friend connections are removed. This cannot be undone.'
+        );
+        if (!confirmed) return;
+
+        setAuthBusy('delete-account');
+        setAuthMessage('');
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 45_000);
+        try {
+            const response = await apiFetch('/api/auth/account', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    password: deleteAccountPassword,
+                    confirm: deleteAccountConfirm
+                }),
+                signal: controller.signal
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const message =
+                    typeof payload.error === 'string'
+                        ? payload.error
+                        : payload.error?.message || 'Could not delete account.';
+                throw new Error(message);
+            }
+            setDeleteAccountPassword('');
+            setDeleteAccountConfirm('');
+            await onLogout?.();
+        } catch (error) {
+            setAuthMessage(
+                error?.name === 'AbortError'
+                    ? 'Deletion took too long. Check your connection and try again.'
+                    : error.message || 'Could not delete account.'
+            );
+        } finally {
+            window.clearTimeout(timeoutId);
             setAuthBusy('');
         }
     };
@@ -2971,9 +3016,56 @@ const SettingsModal = ({
                                     </div>
                                 );
                             })}
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '0.55rem',
+                                    padding: '0.9rem',
+                                    border: '1px solid var(--danger-color)',
+                                    borderRadius: '0.75rem',
+                                    background: 'var(--bg-secondary)'
+                                }}
+                            >
+                                <strong style={{ color: 'var(--danger-color)' }}>Danger zone</strong>
+                                <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', lineHeight: 1.5 }}>
+                                    Permanently delete your Snowball account and every task, note, habit, calendar
+                                    event, and friend connection tied to it. This cannot be undone.
+                                </span>
+                                <label htmlFor="delete-account-secret" style={{ fontSize: '0.78rem' }}>
+                                    {authMethods.passwordEnabled
+                                        ? 'Confirm your password'
+                                        : `Type your username (${user?.username || 'username'}) to confirm`}
+                                </label>
+                                <input
+                                    id="delete-account-secret"
+                                    className="auth-input"
+                                    type={authMethods.passwordEnabled ? 'password' : 'text'}
+                                    autoComplete={authMethods.passwordEnabled ? 'current-password' : 'off'}
+                                    value={authMethods.passwordEnabled ? deleteAccountPassword : deleteAccountConfirm}
+                                    onChange={(event) =>
+                                        authMethods.passwordEnabled
+                                            ? setDeleteAccountPassword(event.target.value)
+                                            : setDeleteAccountConfirm(event.target.value)
+                                    }
+                                />
+                                <button
+                                    type="button"
+                                    className="riff-btn"
+                                    disabled={
+                                        !!authBusy ||
+                                        (authMethods.passwordEnabled
+                                            ? !deleteAccountPassword
+                                            : !deleteAccountConfirm.trim())
+                                    }
+                                    onClick={handleDeleteAccount}
+                                    style={{ borderColor: 'var(--danger-color)', color: 'var(--danger-color)' }}
+                                >
+                                    {authBusy === 'delete-account' ? 'Deleting…' : 'Delete account permanently'}
+                                </button>
+                            </div>
                         </div>
 
-                        {/* Technical Section */}
                         <SettingsAccordionHeader
                             section={SETTINGS_SECTIONS[4]}
                             expanded={expandedSection === 'technical'}

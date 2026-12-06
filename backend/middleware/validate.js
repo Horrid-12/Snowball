@@ -86,6 +86,10 @@ export const schemas = {
     passwordRemoval: z.object({
         password: z.string().min(1, 'Password confirmation is required').max(128)
     }),
+    deleteAccount: z.object({
+        password: z.string().max(128).optional().default(''),
+        confirm: z.string().max(128).optional().default('')
+    }),
     forgotPassword: z.object({
         identifier: z.string().trim().min(1, 'Username or email is required')
     }),

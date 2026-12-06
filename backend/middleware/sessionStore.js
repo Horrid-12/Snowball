@@ -56,6 +56,21 @@ export const revokeToken = async (jti, exp) => {
     }
 };
 
+// Every issued JWT carries a `user:<id>` sentinel check in requireAuth, so
+// deleting an account can invalidate tokens minted on other devices without
+// knowing their individual jti values. The sentinel only needs to outlive
+// the maximum token lifetime (7 days).
+const USER_SENTINEL_PREFIX = 'user:';
+const MAX_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+export const revokeUserTokens = async (userId) => {
+    if (userId === undefined || userId === null) return;
+    return revokeToken(`${USER_SENTINEL_PREFIX}${userId}`, Math.floor(Date.now() / 1000) + MAX_TOKEN_TTL_SECONDS);
+};
+
+export const getUserSentinelJti = (userId) =>
+    userId === undefined || userId === null ? null : `${USER_SENTINEL_PREFIX}${userId}`;
+
 export const isTokenRevoked = async (jti) => {
     if (!jti) return false;
 
