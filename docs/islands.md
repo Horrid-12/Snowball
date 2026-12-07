@@ -55,14 +55,14 @@ detection cannot confirm a surface, the app falls back instead of claiming it.
 
 | Method | Input | Effect |
 | --- | --- | --- |
-| `startIslandActivity` | `kind`, `title`/`subject`, `elapsedMs`/`remainingMs`, `progress` (0–100), `state`, `screen` | Posts ongoing notification, `superx.operation = 0` |
-| `updateIslandActivity` | same | Updates the kind's notification id, `operation = 1` |
-| `endIslandActivity` | `kind` / `key` | Posts `operation = 2` unmount hint, then cancels |
+| `startIslandActivity` | `id`, `key`, `kind`, `title`, `content` (from JS `subtitle`), `elapsedMs`, `durationMs`, `remainingMs`, `expectedEndAt`, `progress` (0–100), `state`, `screen` | Creates `LiveSession` and starts `IslandTickerService` (or publishes when paused) with `operation = 0` (`superx.operation = 0` on vivo) |
+| `updateIslandActivity` | same | Updates the session's notification id (`operation = 1`) and refreshes ticker/notification |
+| `endIslandActivity` | `key`, `kind` | Posts `operation = 2` (`showNotify = false`) unmount hint, cancels notification + 150 ms safety cancel, updates/stops ticker, and sweeps orphaned notifications |
 | `checkPermission` | — | Returns `{ granted }` |
 | `getCapabilities` | — | Returns the capability report above |
 
 - Channel `snowball_live_activity`, IMPORTANCE_LOW, silent, no vibration.
-- Per-kind notification ids: 2401 deep work, 2402 pomodoro focus, 2403 pomodoro break, 2404 active task (no collisions with reminder id ranges).
+- Per-kind notification ids: 2401 deep work, 2402 pomodoro focus, 2403 pomodoro break, 2404 active task, plus `2410+` dynamically allocated for concurrent sessions (no collisions with reminder id ranges).
 - `PendingIntent` opens `MainActivity` with `snowball_island_open=true`, `snowball_target=timer`; `MainActivity.onCreate`/`onNewIntent` forward it to the plugin, which emits retained `islandOpened` to JS. `App.jsx` switches `activeTab` to `'timer'`.
 - Permission requested via Capacitor alias on first post; denial is latched in JS so it does not re-prompt every tick.
 - JS throttles native updates to 30 s; state changes (pause/resume/stop) post immediately. The 1 s web clock is untouched.
@@ -80,8 +80,8 @@ detection cannot confirm a surface, the app falls back instead of claiming it.
 
 Keys are from the Aliyun vivo Atomic Island guide (https://help.aliyun.com/en/document_detail/3030718.html) and the reverse-engineered sender in `CunnyPlayground` `originos-experimental` / its port in `cameleonnbss/originos-toolkit`. They are **not public Android APIs**. Unknown keys are ignored by other ROMs; the ordinary `NotificationCompat` content is the fallback.
 
-- Root: `notification.superx.operation` (0 create / 1 update / 2 end), `showNotify=true`, `template` (1 base / 2 progress), `scene=TRAIN`, `changedRecord`, `clickResp`.
-- Bundles: `baseInfos` (title/content/icon + clickable action icons), `capsule` (state/content/icon), `infos` (progress + node icons, or describe/coreInfo/image), `shortInfos`, `island` (`leftTemplate=1`, `rightTemplate=6` text capsule, plus `leftInfo`/`rightInfo`).
+- Root: `notification.superx.operation` (0 create / 1 update / 2 end), `showNotify` (`true` on create/update, `false` on end), `template = 4` (Base template), `scene=TRAIN`, `changedRecord`, `clickResp`.
+- Bundles: `baseInfos` (title/content/icon + `subInfo = 4` clickable action icons), `capsule` (`state`/`content`, no icon), `infos` (empty `Bundle`), `shortInfos`, `island` (`leftTemplate=1`, `rightTemplate=6` text capsule, plus `leftInfo`/`rightInfo`).
 - `setSuperXInfosSceneList` is called by reflection with **Snowball's own package name**, best-effort and non-fatal. Absence is normal on stock Android; nothing depends on it.
 - Documented `changeRecord` vs upstream-observed `changedRecord` differ; only the observed key is written.
 - No package spoofing, no privileged/system-signature API, no hidden permission bypass.
@@ -240,7 +240,8 @@ compatibility proof):
 - Samsung One UI 8 and OnePlus OxygenOS 16 have not been verified on physical hardware in this repository; only compilation and unit tests are verified.
 - Target duration is optional (`No limit` default). Open-ended sessions show elapsed only, with no progress percentage.
 - Pause/resume is derived from wall-clock control records synced in `study_timer_state.timerControls`; the completed-session clock excludes paused time.
-- If the timer is stopped by another device while this app is unmounted, the notification is dismissed on next mount.
+- If the timer is stopped by another device while this app is unmounted, the notification is dismissed on next mount (`App.jsx` keeps `DeepWorkTimer` mounted via `display: none` across mobile tabs while the app is open).
+- Device-local toggle: **Settings → General → Notifications** exposes a **Dynamic island** switch (`snowball_dynamic_island_enabled` in `localStorage`, defaulting to on) on native Android and the Android preview; turning it off dismisses any active island immediately without affecting reminder notifications.
 - Desktop dashboard: notification tap switches the mobile tab; a hidden desktop timer card is not force-shown.
 - Scene registration, extra keys and template ids may change or be ignored by any OriginOS build.
 - Not implemented: Pomodoro timer, break cycles, active-task live sessions, and their UI adapters — no such session state exists in the repo.

@@ -1,5 +1,8 @@
 # Multi-Provider Authentication: Architecture and Plan
 
+> [!NOTE]
+> **Historical design snapshot:** This document captures the initial implementation plan before Supabase Auth PKCE, `auth_oauth_results` / `POST /api/auth/providers/exchange`, and native Android Google Credential Manager (`POST /api/auth/providers/google/native`) were finalized. See [docs/multi-provider-auth.md](./multi-provider-auth.md) for the current setup and active endpoints.
+
 ## Existing architecture
 
 - `public.users.id` is an integer primary key referenced by user-owned tables.

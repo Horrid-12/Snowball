@@ -40,29 +40,42 @@ Snowball replaces the daily juggle of a task manager, habit tracker, focus timer
 
 ### <img src="./docs/assets/icons/timer.svg" width="16" alt=""> Deep Work & Focus
 
-- **Focus timer**: a built-in timer to cut out distractions and enter a flow state.
-- **Session tracking**: completed sessions are logged to the study heatmap and history view.
+- **Focus timer**: a built-in stopwatch and optional target-duration timer with pause/resume and up to 3 concurrent sessions.
+- **Session tracking**: completed sessions are logged to the study heatmap and history view, synced across devices.
+- **Android Live Activities**: ongoing sessions surface on vivo/iQOO OriginOS Atomic Island, Samsung Now Bar, OnePlus Live Alerts, Android 16 Live Updates, or standard ongoing notifications (with a per-device toggle in Settings).
 
 ### <img src="./docs/assets/icons/calendar.svg" width="16" alt=""> Calendar & Scheduling
 
-- **Month view**: single-day, multi-day, and recurring events (daily, weekly, monthly, yearly — with optional end dates).
-- **Google Calendar**: connect from inside the app, pick which upcoming events to import (reviewing and retagging each one), or import the whole batch with shared settings. Recurring Google series keep their rules.
+- **Month, Week & List views**: single-day, multi-day, and recurring events (daily, weekly, monthly, yearly — with optional end dates) plus drag-to-reschedule.
+- **Google Calendar**: connect from inside the app for two-way sync, review and retag upcoming events to import, or batch-import with shared settings. Recurring Google series keep their rules.
 - **Alerts that stay in-app**: get notified when a new event appears on your Google Calendar, and see a summary of upcoming events that aren't in Snowball yet.
 
-### <img src="./docs/assets/icons/notebook-pen.svg" width="16" alt=""> Knowledge & Scratchpad
+### <img src="./docs/assets/icons/notebook-pen.svg" width="16" alt=""> Notes & Knowledge Workspace
 
-- **Quick notes**: a low-friction scratchpad for reminders, ideas, and temporary logs.
-- **Zero overhead**: fast access to information without maintaining a full wiki.
+- **Quick scratchpad**: a dashboard card for fast plain-text reminders, rich previews, and immediate saves.
+- **Knowledge workspace**: expand into a full-screen Tiptap workspace with Markdown source mode, slash commands, tables, folders, `#tags`, favorites, trash/restore, daily notes, `[[wikilinks]]`, backlinks, an interactive graph view, and find & replace.
+- **Locking & portability**: lock individual notes with a password (plus biometric unlock on supported devices), import `.docx`/`.md`/`.html`/`.txt`, and export to TXT, Markdown, HTML, DOCX, PDF, or PPTX.
+
+### Calculator
+
+- **Five modes**: Basic, Scientific, Programmer (bases 2/8/10/16, bitwise, two's complement), Statistics (mean/median/variance, combinatorics, probability), and a 14-category Unit Converter.
+- **Built for speed**: shared mode-tagged calculation history, memory register, DEG/RAD toggle, and full keyboard navigation.
 
 ### <img src="./docs/assets/icons/music.svg" width="16" alt=""> Media Hub
 
 - **Spotify & YouTube**: bring study/work soundtracks and tutorials straight into your focus environment.
 - **Only what you use**: the Spotify card appears once you've connected an account and disappears when you disconnect; YouTube has its own independent toggle, so one can live without the other.
 
-### <img src="./docs/assets/icons/scale.svg" width="16" alt=""> Personalization
+### Friends & Social Presence
 
+- **Accountability & chat**: add friends, share live study/task presence status (plus optional Discord Rich Presence on desktop), and exchange 1-on-1 messages.
+
+### <img src="./docs/assets/icons/scale.svg" width="16" alt=""> Personalization & Accounts
+
+- **Themes & visual styles**: choose between **Paper**, **Dark**, **Shack**, **Dynamic** (Android Material You), or **Custom** palettes, paired with **Classic** or **Riff** visual styles, **Soft/Balanced/Bold** intensity, per-component overrides, and backup import/export.
 - **Dashboard cards**: show or hide any of the nine dashboard cards (timer, stats, calendar, tasks, heatmap, Spotify, YouTube, notes, habits) from **Settings → Dashboard Cards**. Changes apply immediately and sync across signed-in devices.
 - **Tags that follow your theme**: alongside per-tag colors, a "Follow theme" mode derives every tag color from the active accent so the palette shifts with your theme. Custom per-tag colors are paused, not deleted, and come back when you turn it off.
+- **Auth & onboarding**: sign in with username/password, Google, or GitHub (with native Android Credential Manager support), complete a resumable 7-phase guided setup on new accounts, and manage login methods or permanently delete your account in **Settings → Security & Login**.
 
 ## <img src="./docs/assets/icons/layers.svg" width="18" alt=""> Architecture
 
@@ -150,11 +163,16 @@ Before the backend can start, fill in `backend/.env`. Start from [backend/.env.e
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | Server-side service role key — never expose it to clients |
 | `SUPABASE_ANON_KEY` | yes | Anon key used for RLS-scoped, user-token queries |
 | `FRONTEND_URL` | no | Frontend origin for CORS and OAuth redirects (local defaults work in development) |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | no | Google Calendar connect and import |
+| `BACKEND_URL` | no | Public backend origin for production OAuth callbacks (Google Calendar, Google/GitHub sign-in) |
+| `GOOGLE_SIGN_IN_WEB_CLIENT_IDS` | no | Web OAuth client ID(s) used to verify native Android Google Sign-In tokens |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | no | Google Calendar connect and two-way sync |
 | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` / `SPOTIFY_REDIRECT_URI` | no | Spotify tab in the Media Hub |
 | `YOUTUBE_API_KEY` | no | YouTube playlist import (search works without it) |
 
-`VITE_DISCORD_CLIENT_ID` is a **frontend** build-time setting, not a backend one: it enables Discord Rich Presence in the desktop build and is not a sign-in credential. Set it in `frontend/.env` if you want to override the default already baked into `frontend/src/config.js`.
+Build-time frontend variables in `frontend/.env` (optional):
+
+- `VITE_GOOGLE_WEB_CLIENT_ID`: public Google Web OAuth client ID enabling native Android Google Credential Manager sign-in (falls back to the browser Supabase Auth flow when unset).
+- `VITE_DISCORD_CLIENT_ID`: enables Discord Rich Presence in the desktop build (not a sign-in credential; overrides the default already baked into `frontend/src/config.js`).
 
 The app then runs at:
 

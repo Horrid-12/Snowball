@@ -8,8 +8,8 @@ We actively maintain and provide security updates for the following versions of 
 
 | Version  | Supported | Status                                     |
 | -------- | --------- | ------------------------------------------ |
-| >= 7.0.x | ✅        | Actively supported with hotfixes & patches |
-| < 7.0.0  | ❌        | End of Life                                |
+| >= 8.5.x | ✅        | Actively supported with hotfixes & patches |
+| < 8.5.0  | ❌        | End of Life                                |
 
 *Note: Since Snowball relies on system native WebViews (via Tauri on desktop and Capacitor on Android), we strongly recommend users keep their host operating systems updated to receive the latest WebView and runtime security patches.*
 
@@ -19,22 +19,23 @@ Snowball enforces strict security invariants across both frontend clients and ba
 
 1. **Authentication & Token Isolation**:
 
-   - Web sessions use `HttpOnly`, `SameSite=Lax/None`, `Secure` cookies.
-   - Native desktop (Tauri) and mobile (Android) clients isolate Bearer tokens in IndexedDB and in-memory stores; no raw JWTs or user PII are stored in plain `localStorage`.
-   - Token revocation is backed by a persistent token blacklist.
+   - Web sessions use `HttpOnly` cookies (`Secure; SameSite=None` in production, `SameSite=Lax` in local development).
+   - Native desktop (Tauri) and mobile (Android) clients isolate Bearer tokens in IndexedDB (`SnowballDB`) and in-memory stores; `localStorage` stores only the boolean `snowball_session_active` flag (no raw JWTs or user profile PII).
+   - Token revocation is backed by a persistent Supabase `token_blacklist` table (including per-user revocation sentinels on account deletion).
 2. **Cross-Site Request Forgery (CSRF) Protection**:
 
-   - All state-changing API endpoints (`POST`, `PUT`, `DELETE`, `PATCH`) require custom request validation (`X-Requested-With: XMLHttpRequest`).
+   - State-changing API endpoints (`POST`, `PUT`, `DELETE`, `PATCH`) require custom request header validation (`X-Requested-With: XMLHttpRequest`), except the three unauthenticated public auth endpoints (`/api/auth/login`, `/api/auth/register`, `/api/auth/forgot-password`).
 3. **Database & Row-Level Security (RLS)**:
 
-   - User-scoped queries utilize authenticated user tokens respecting Supabase Row Level Security (RLS) policies.
-   - Administrative service-role privileges are restricted exclusively to server-side operations and never leaked to frontend clients.
+   - User-scoped queries on RLS-enabled tables (tasks, habits, notes, calendar) pass authenticated user JWTs via `req.anonDb` to enforce Supabase Row Level Security policies.
+   - Administrative and backend-only operations use the service-role client exclusively on the server with explicit `req.user.id` scoping and never expose service keys to frontend clients.
 4. **Cross-Site Scripting (XSS) & Code Execution Protections**:
 
    - Dynamic user content and rich-text note previews are sanitized using `DOMPurify` before DOM injection.
+   - Expression evaluation in the calculator uses a hand-written recursive descent parser (`evaluateExpression`), with no `eval` or `new Function()`.
 5. **Desktop & Mobile Sandbox Guarantees**:
 
-   - Desktop builds (Tauri) restrict IPC commands and file capabilities to specific user directories with strict capability scoping in `tauri.conf.json`.
+   - Desktop builds (Tauri v2) configure plugin permissions, dialog/filesystem capabilities, and `http:allow-fetch` origin allowlists in `frontend/src-tauri/capabilities/default.json` and `desktop.json`, while `frontend/src-tauri/tauri.conf.json` configures windowing and signed updater endpoints.
 
 ## Reporting a Vulnerability
 

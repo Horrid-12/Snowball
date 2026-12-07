@@ -104,17 +104,25 @@ not request repository or organization access.
 ## Backend environment
 
 Set the existing `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and
-`SUPABASE_SERVICE_ROLE_KEY`. Set `BACKEND_URL` to the stable public backend
-origin in production (for example `https://api.example.com`); local development
-defaults to `http://localhost:3000`. Keep `JWT_SECRET` as required by Snowball's
-existing session system. No Supabase Auth service-role secret or provider
-secret is exposed to the frontend.
+`SUPABASE_SERVICE_ROLE_KEY`. Set `FRONTEND_URL` to the public web origin for
+default post-auth redirects and CORS (local development defaults to
+`http://localhost:5173`). Set `BACKEND_URL` to the stable public backend
+origin in production (for example `https://api.example.com`; on Vercel,
+`VERCEL_PROJECT_PRODUCTION_URL` is used as a fallback if `BACKEND_URL` is unset,
+and local development defaults to `http://localhost:3000`). For native Android
+Google Sign-In verification, set `GOOGLE_SIGN_IN_WEB_CLIENT_IDS` (with
+`GOOGLE_WEB_CLIENT_ID` accepted as a singular fallback). Keep `JWT_SECRET` as
+required by Snowball's existing session system. No Supabase Auth service-role
+secret or provider secret is exposed to the frontend.
 
 ## Flow and endpoints
 
 - `GET /api/auth/providers/:provider/start` — begin provider login
 - `GET /api/auth/providers/:provider/callback` — receive Supabase's one-time
-  PKCE code and verify the Supabase Auth user
+  PKCE code, verify the Supabase Auth user, and redirect with a short-lived
+  one-time `auth_code`
+- `POST /api/auth/providers/exchange` — exchange the one-time `auth_code` from
+  the browser callback redirect for a Snowball JWT, `isNewUser`, and user payload
 - `POST /api/auth/providers/google/native` — verify an Android Credential
   Manager Google ID token and issue a Snowball session
 - `GET /api/auth/providers/:provider/link` — begin authenticated linking
