@@ -2,6 +2,13 @@ export const ACTIVE_TIMER_KEY = 'snowball_study_timer_active';
 export const TIMER_CONTROLS_KEY = 'snowball_study_timer_controls';
 export const TIMER_STATE_EVENT = 'snowball-study-sessions-changed';
 export const TIMER_CONTROLS_EVENT = 'snowball-study-timer-controls-changed';
+export const TIMER_ACTION_EVENT = 'snowball-study-timer-action';
+
+export const requestTimerAction = (id, action) => {
+    if (typeof window !== 'undefined' && id && ['pause', 'resume', 'stop'].includes(action)) {
+        window.dispatchEvent(new CustomEvent(TIMER_ACTION_EVENT, { detail: { id, action } }));
+    }
+};
 
 const safeJson = (value, fallback) => {
     try {

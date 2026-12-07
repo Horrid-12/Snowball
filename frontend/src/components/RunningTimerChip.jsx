@@ -1,9 +1,11 @@
-import { Pause, Timer } from 'lucide-react';
+import { Pause, Play, Square, Timer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
     formatTimerClock,
     readRunningTimerSnapshot,
+    requestTimerAction,
+    TIMER_ACTION_EVENT,
     TIMER_CONTROLS_EVENT,
     TIMER_STATE_EVENT
 } from '../utils/runningTimer.js';
@@ -50,11 +52,13 @@ const RunningTimerChip = () => {
 
         window.addEventListener(TIMER_STATE_EVENT, refresh);
         window.addEventListener(TIMER_CONTROLS_EVENT, refresh);
+        window.addEventListener(TIMER_ACTION_EVENT, refresh);
         window.addEventListener('storage', handleStorage);
         return () => {
             window.clearInterval(interval);
             window.removeEventListener(TIMER_STATE_EVENT, refresh);
             window.removeEventListener(TIMER_CONTROLS_EVENT, refresh);
+            window.removeEventListener(TIMER_ACTION_EVENT, refresh);
             window.removeEventListener('storage', handleStorage);
         };
     }, [isMobile]);
@@ -75,6 +79,24 @@ const RunningTimerChip = () => {
             <span className="running-timer-chip-subject">{primary.subject}</span>
             {extra > 0 && <span className="running-timer-chip-count">+{extra}</span>}
             <span className="running-timer-chip-clock">{formatTimerClock(primary.elapsedMs)}</span>
+            <button
+                type="button"
+                className="running-timer-chip-control"
+                onClick={() => requestTimerAction(primary.id, primary.paused ? 'resume' : 'pause')}
+                title={`${primary.paused ? 'Resume' : 'Pause'} ${primary.subject}`}
+                aria-label={`${primary.paused ? 'Resume' : 'Pause'} timer for ${primary.subject}`}
+            >
+                {primary.paused ? <Play size={12} fill="currentColor" /> : <Pause size={12} fill="currentColor" />}
+            </button>
+            <button
+                type="button"
+                className="running-timer-chip-control stop"
+                onClick={() => requestTimerAction(primary.id, 'stop')}
+                title={`Stop ${primary.subject}`}
+                aria-label={`Stop timer for ${primary.subject}`}
+            >
+                <Square size={11} fill="currentColor" />
+            </button>
         </div>
     );
 };

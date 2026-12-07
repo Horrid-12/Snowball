@@ -21,6 +21,7 @@ import { db, queueMutation } from '../db/db';
 import { islandActivityService } from '../services/IslandActivityService.js';
 import { getTagColor, loadTagColors, parseTags } from '../utils/tagColors.js';
 import { nativeConfirm } from '../utils/confirm.js';
+import { TIMER_ACTION_EVENT } from '../utils/runningTimer.js';
 
 const SESSIONS_KEY = 'snowball_study_timer_sessions';
 const ACTIVE_KEY = 'snowball_study_timer_active';
@@ -1649,6 +1650,21 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
     };
 
     actionsRef.current = { setTimerPaused, stopTimer };
+
+    useEffect(() => {
+        const handleTimerAction = (event) => {
+            const { id, action } = event.detail || {};
+            const active = activeSessionsRef.current.find(
+                (session) => session.id === id || getActiveSessionId(session) === id
+            );
+            if (!active || !actionsRef.current) return;
+            if (action === 'pause') actionsRef.current.setTimerPaused(active.id, true);
+            if (action === 'resume') actionsRef.current.setTimerPaused(active.id, false);
+            if (action === 'stop') actionsRef.current.stopTimer(active.id);
+        };
+        window.addEventListener(TIMER_ACTION_EVENT, handleTimerAction);
+        return () => window.removeEventListener(TIMER_ACTION_EVENT, handleTimerAction);
+    }, []);
 
     useEffect(() => {
         if (islandActionOwner) return undefined;

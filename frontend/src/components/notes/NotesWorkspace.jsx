@@ -2473,6 +2473,9 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 .running-timer-chip-subject { max-width: 110px; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
                 .running-timer-chip-count { color: var(--text-secondary); font-size: 0.72rem; }
                 .running-timer-chip-clock { color: var(--accent-color); font-variant-numeric: tabular-nums; }
+                .running-timer-chip-control { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--accent-color) 18%, transparent); color: var(--accent-color); cursor: pointer; }
+                .running-timer-chip-control:hover { background: color-mix(in srgb, var(--accent-color) 30%, transparent); }
+                .running-timer-chip-control.stop { color: var(--danger-color); background: color-mix(in srgb, var(--danger-color) 14%, transparent); }
                 .nb-topbar-actions { display: flex; align-items: center; gap: 0.15rem; flex-wrap: nowrap; }
                 .nb-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); cursor: pointer; flex-shrink: 0; }
                 .nb-icon-btn:hover, .nb-icon-btn.active { background: var(--bg-card); color: var(--text-primary); }

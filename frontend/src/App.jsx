@@ -3353,10 +3353,12 @@ function App() {
                                     {activeTab === 'timer' && <ViewStickers />}
                                     <ErrorBoundary>
                                         <Suspense fallback={<LoadingFallback variant="timer" />}>
-                                            <DeepWorkTimer
-                                                tasks={tasks}
-                                                resetOffsetHours={user?.reset_offset_hours ?? 0}
-                                            />
+                                            {(activeTab === 'timer' || isNotesEditorOpen) && (
+                                                <DeepWorkTimer
+                                                    tasks={tasks}
+                                                    resetOffsetHours={user?.reset_offset_hours ?? 0}
+                                                />
+                                            )}
                                         </Suspense>
                                     </ErrorBoundary>
                                 </div>
