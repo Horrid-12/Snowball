@@ -335,7 +335,7 @@ internal object IslandOriginOSExtras {
         right.putCharSequence("island.superx.rightInfo.capsuleContent", coloredClock)
         right.putInt("island.superx.rightInfo.capsuleBgColor", capsuleBg)
         island.putBundle("island.superx.rightInfo", right)
-        extras.putBundle("island.superx.island", island)
+        extras.putBundle("notification.superx.island", island)
         return extras
     }
 
