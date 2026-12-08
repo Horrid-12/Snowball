@@ -8,8 +8,6 @@ const NOTE_META_RE = /^<!--snowball-meta:([\s\S]*?)-->\s*/;
 const LOCKED_PREFIX = '__SNOWBALL_LOCKED_NOTE_V1__';
 
 export const DEFAULT_FOLDER = 'Inbox';
-export const DAILY_FOLDER = 'Daily';
-
 export const DEFAULT_NOTE_META = {
     folder: DEFAULT_FOLDER,
     tags: [],
@@ -298,7 +296,6 @@ export const filterNotes = (notes, { view = 'all', folder = null, tag = null, se
         }
 
         if (view === 'favorites' && !meta.favorite) return false;
-        if (view === 'daily' && !meta.daily) return false;
         if (view === 'folder' && (meta.folder || DEFAULT_FOLDER) !== folder) return false;
         if (view === 'tag' && tag) {
             const tags = locked ? meta.tags : [...meta.tags, ...extractTags(body)];
@@ -345,13 +342,6 @@ export const getNoteExcerpt = (note, length = 120) => {
     const text = stripHtmlTags(body).replace(/\s+/g, ' ').trim();
     return text.length > length ? `${text.slice(0, length)}…` : text;
 };
-
-const pad = (value) => String(value).padStart(2, '0');
-
-export const getDailyNoteKey = (date = new Date()) =>
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-
-export const getDailyNoteTitle = (date = new Date()) => `Daily ${getDailyNoteKey(date)}`;
 
 export const NOTE_TEMPLATES = [
     {
@@ -411,18 +401,6 @@ export const NOTE_TEMPLATES = [
             '<h3>Scope</h3><p></p>',
             '<h3>Milestones</h3><ul><li></li></ul>',
             '<h3>Links</h3><ul><li></li></ul>'
-        ].join('')
-    },
-    {
-        id: 'daily',
-        label: 'Daily journal',
-        description: 'Today, priorities, notes, and reflection.',
-        folder: DAILY_FOLDER,
-        body: [
-            '<h2>Daily journal</h2>',
-            '<h3>Priorities</h3><ul data-type="taskList"><li data-type="taskItem" data-checked="false">Priority</li></ul>',
-            '<h3>Notes</h3><p></p>',
-            '<h3>Reflection</h3><p></p>'
         ].join('')
     },
     {

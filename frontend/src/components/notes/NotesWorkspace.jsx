@@ -17,8 +17,6 @@ import StarterKit from '@tiptap/starter-kit';
 import { saveAs } from 'file-saver';
 import {
     Bold,
-    CalendarDays,
-    ChevronLeft,
     Code,
     Download,
     Expand,
@@ -35,7 +33,7 @@ import {
     Menu,
     Minus,
     Network,
-    PanelRight,
+    PanelLeft,
     Quote,
     Redo2,
     Search,
@@ -51,6 +49,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from 'tiptap-markdown';
+import 'katex/dist/katex.min.css';
 
 import { useOnline } from '../../context/OnlineContext.jsx';
 import { db } from '../../db/db.js';
@@ -63,17 +62,15 @@ import {
 } from '../../services/notesStorage.js';
 import { nativeConfirm } from '../../utils/confirm.js';
 import { stripHtmlTags } from '../../utils/htmlUtils.js';
+import { expandInlineMathHtml } from '../../utils/mathSyntax.js';
 import {
     compareText,
-    DAILY_FOLDER,
     DEFAULT_NOTE_META,
     extractTags,
     filterNotes,
     getAllNoteFolders,
     getAllNoteTags,
     getBacklinkSources,
-    getDailyNoteKey,
-    getDailyNoteTitle,
     getLinkedTitles,
     getNoteMeta,
     getNoteTitle,
@@ -91,6 +88,7 @@ import {
     verifyBiometricUnlock
 } from '../../utils/noteSecurity.js';
 import RunningTimerChip from '../RunningTimerChip.jsx';
+import { InlineMath, RichCodeBlock } from './codeBlockViews.jsx';
 import NotesGraph from './NotesGraph.jsx';
 import NotesSidebar from './NotesSidebar.jsx';
 import SlashMenu from './SlashMenu.jsx';
@@ -110,6 +108,16 @@ const plainTextToHtml = (value) =>
         .split(/\n{2,}/)
         .map((block) => `<p>${escapeHtml(block).replace(/\n/g, '<br>')}</p>`)
         .join('');
+
+const noteInitials = (title) => {
+    const words = String(title || '')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    if (words.length === 0) return '?';
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0][0] + words[1][0]).toUpperCase();
+};
 
 const formatSavedAt = (date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -162,6 +170,7 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
     const [search, setSearch] = useState('');
     const [sort, setSort] = useState('updated');
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [infoOpen, setInfoOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1100 : true));
     const [graphOpen, setGraphOpen] = useState(false);
     const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -390,20 +399,13 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
         }
     }
 
-    async function createRecord({
-        title: nextTitle,
-        body = '',
-        folder: nextFolder = 'Inbox',
-        tags = [],
-        daily = null
-    }) {
+    async function createRecord({ title: nextTitle, body = '', folder: nextFolder = 'Inbox', tags = [] }) {
         const timestamp = Date.now();
         const id = `${timestamp}-${Math.random().toString(36).slice(2, 7)}`;
         const nextMeta = {
             ...DEFAULT_NOTE_META,
             folder: nextFolder || 'Inbox',
             tags,
-            daily,
             createdAt: timestamp
         };
         const record = {
@@ -453,28 +455,6 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
             body: template.body,
             folder: template.folder,
             tags: template.tags || []
-        });
-    }
-
-    async function openDailyNote() {
-        await flushSave();
-        const key = getDailyNoteKey();
-        const existing = notesRef.current.find((note) => parseNoteContent(note.content).meta.daily === key);
-        if (existing) {
-            setView('all');
-            setFolder(null);
-            setTag(null);
-            await selectNote(existing.id);
-            return;
-        }
-
-        const template = getTemplate('daily');
-        await createRecord({
-            title: getDailyNoteTitle(),
-            body: template.body,
-            folder: DAILY_FOLDER,
-            tags: ['daily'],
-            daily: key
         });
     }
 
@@ -660,7 +640,9 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
 
     const editor = useEditor({
         extensions: [
-            StarterKit.configure({ link: false, underline: false }),
+            StarterKit.configure({ link: false, underline: false, codeBlock: false }),
+            RichCodeBlock,
+            InlineMath,
             Markdown.configure({ html: true, transformPastedText: true, transformCopiedText: true }),
             Image.configure({ inline: false, allowBase64: true }),
             Underline,
@@ -713,6 +695,9 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
     useEffect(() => {
         editorRef.current = editor;
     }, [editor]);
+
+    // The scroll lock itself lives in index.css (`html:has(.nb-overlay)`), so
+    // the dashboard page never renders its own scrollbar behind the notes.
 
     // Apply the active note to the editor only when the note (or unlock state)
     // changes, so autosave updates cannot overwrite in-progress edits.
@@ -1189,7 +1174,7 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 safeTitle
             )}</title><style>body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.7;max-width:760px;margin:40px auto;padding:0 24px;color:#111}img{max-width:100%}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px 8px;text-align:left}blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:16px;color:#555}code{background:#f4f4f4;padding:2px 4px;border-radius:4px}pre{background:#f4f4f4;padding:12px;border-radius:8px;overflow:auto}</style></head><body><h1>${escapeHtml(
                 safeTitle
-            )}</h1>${editorRef.current.getHTML()}</body></html>`;
+            )}</h1>${expandInlineMathHtml(editorRef.current.getHTML())}</body></html>`;
             downloadFile(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeTitle}.html`);
             return;
         }
@@ -1404,20 +1389,29 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 <header className="nb-topbar">
                     <button
                         type="button"
+                        className="nb-icon-btn nb-sidebar-toggle"
+                        onClick={() => {
+                            if (window.innerWidth <= 900) setSidebarOpen(true);
+                            else setSidebarCollapsed((collapsed) => !collapsed);
+                        }}
+                        title={
+                            window.innerWidth <= 900
+                                ? 'Open notes navigation'
+                                : sidebarCollapsed
+                                  ? 'Show sidebar'
+                                  : 'Hide sidebar'
+                        }
+                        aria-label="Toggle sidebar"
+                    >
+                        <PanelLeft size={18} />
+                    </button>
+                    <button
+                        type="button"
                         className="nb-icon-btn nb-menu-btn"
                         onClick={() => setSidebarOpen(true)}
                         aria-label="Open notes navigation"
                     >
                         <Menu size={18} />
-                    </button>
-                    <button
-                        type="button"
-                        className="nb-icon-btn nb-desktop-back"
-                        onClick={closeWorkspace}
-                        title="Close"
-                        aria-label="Close notes"
-                    >
-                        <ChevronLeft size={20} />
                     </button>
 
                     <input
@@ -1472,16 +1466,6 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                             aria-label="Open knowledge graph"
                         >
                             <Network size={17} />
-                        </button>
-                        <button
-                            type="button"
-                            className={`nb-icon-btn${infoOpen ? ' active' : ''}`}
-                            onClick={() => setInfoOpen((open) => !open)}
-                            disabled={!activeRecord || locked}
-                            title="Properties and backlinks"
-                            aria-label="Toggle properties panel"
-                        >
-                            <PanelRight size={17} />
                         </button>
                         {activeParsed.locked ? (
                             <button
@@ -1600,7 +1584,39 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                     </div>
                 </header>
 
-                <div className="nb-body">
+                <div className={sidebarCollapsed ? 'nb-body sidebar-hidden' : 'nb-body'}>
+                    {sidebarCollapsed && (
+                        <nav className="nb-rail" aria-label="Open notes">
+                            <button
+                                type="button"
+                                className="nb-rail-toggle"
+                                onClick={() => setSidebarCollapsed(false)}
+                                title="Show sidebar"
+                                aria-label="Show sidebar"
+                            >
+                                <PanelLeft size={16} />
+                            </button>
+                            <div className="nb-rail-list">
+                                {filteredNotes.map((note) => {
+                                    const title = getNoteTitle(note);
+                                    const active = String(note.id) === String(activeId);
+                                    return (
+                                        <button
+                                            key={note.id}
+                                            type="button"
+                                            className={`nb-rail-tab${active ? ' active' : ''}`}
+                                            onClick={() => selectNote(note.id)}
+                                            title={title}
+                                            aria-label={title}
+                                            aria-current={active ? 'page' : undefined}
+                                        >
+                                            {noteInitials(title)}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </nav>
+                    )}
                     <NotesSidebar
                         notes={notes}
                         filtered={filteredNotes}
@@ -1631,8 +1647,9 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                         }}
                         onOpen={selectNote}
                         onCreate={() => setTemplatesOpen(true)}
-                        onCreateDaily={openDailyNote}
-                        onOpenGraph={() => setGraphOpen(true)}
+                        propertiesOpen={infoOpen}
+                        onToggleProperties={() => setInfoOpen((open) => !open)}
+                        propertiesDisabled={!activeRecord || locked}
                         onRestore={restoreNote}
                         onDeleteForever={removeForever}
                         mobileOpen={sidebarOpen}
@@ -1653,7 +1670,7 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                             <div className="nb-empty-state">
                                 <FileText size={42} />
                                 <h2>No note selected</h2>
-                                <p>Create a note, open today's daily note, or pick one from the sidebar.</p>
+                                <p>Create a note, or pick one from the sidebar.</p>
                                 <div className="nb-empty-actions">
                                     <button
                                         type="button"
@@ -1661,9 +1678,6 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                                         onClick={() => setTemplatesOpen(true)}
                                     >
                                         <FilePlus2 size={16} /> New note
-                                    </button>
-                                    <button type="button" className="nb-secondary-btn" onClick={openDailyNote}>
-                                        <CalendarDays size={16} /> Daily note
                                     </button>
                                 </div>
                             </div>
@@ -2462,7 +2476,7 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 .nb-overlay { position: fixed; inset: 0; z-index: 3000; background: var(--bg-primary); display: flex; }
                 .nb-shell { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100dvh; background: var(--bg-primary); }
                 .nb-topbar { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); min-height: 52px; }
-                .nb-menu-btn, .nb-desktop-back { display: none; }
+                .nb-menu-btn { display: none; }
                 .nb-title-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary); font-size: 1rem; font-weight: 700; padding: 0.35rem 0.25rem; outline: none; }
                 .nb-title-input:focus { background: var(--bg-card); border-radius: 6px; }
                 .nb-save-state { font-size: 0.72rem; color: var(--text-secondary); white-space: nowrap; }
@@ -2485,6 +2499,16 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 .nb-mini-toggle.active { color: var(--accent-color); border-color: var(--accent-color); }
                 .nb-close-btn { color: var(--text-primary); }
                 .nb-body { display: flex; flex: 1; min-height: 0; position: relative; }
+                .nb-body.sidebar-hidden .nb-sidebar { display: none; }
+                .nb-rail { width: 54px; flex-shrink: 0; border-right: 1px solid var(--border-color); background: var(--bg-secondary); display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 0.45rem 0; min-height: 0; }
+                .nb-rail-toggle { width: 34px; height: 32px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-secondary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+                .nb-rail-toggle:hover { color: var(--accent-color); border-color: var(--accent-color); }
+                .nb-rail-list { flex: 1; min-height: 0; width: 100%; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; scrollbar-width: none; }
+                .nb-rail-list::-webkit-scrollbar { display: none; }
+                .nb-rail-tab { width: 34px; min-height: 34px; border-radius: 9px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+                .nb-rail-tab:hover { color: var(--text-primary); border-color: var(--accent-color); }
+                .nb-rail-tab.active { background: color-mix(in srgb, var(--accent-color) 16%, var(--bg-card)); color: var(--accent-color); border-color: var(--accent-color); }
+                .nb-info-tab { display: none; }
                 .nb-sidebar { width: 300px; flex-shrink: 0; border-right: 1px solid var(--border-color); background: var(--bg-secondary); display: flex; flex-direction: column; min-height: 0; }
                 .nb-sidebar-head { padding: 0.75rem; border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 0.6rem; }
                 .nb-sidebar-actions { display: flex; gap: 0.35rem; align-items: center; }
@@ -2556,6 +2580,25 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 .nb-prose code { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 4px; padding: 0.1rem 0.3rem; font-size: 0.86em; }
                 .nb-prose pre { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.8rem 1rem; overflow-x: auto; margin: 0.8rem 0; }
                 .nb-prose pre code { border: none; background: transparent; padding: 0; }
+                .nb-math-block, .nb-mermaid-block { position: relative; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.9rem 1rem; margin: 0.8rem 0; overflow-x: auto; }
+                .nb-math-block.selected, .nb-mermaid-block.selected { outline: 2px solid var(--accent-color); outline-offset: 1px; }
+                .nb-math-rendered { text-align: center; color: var(--text-primary); overflow-x: auto; }
+                .nb-math-fallback, .nb-mermaid-fallback { margin: 0; white-space: pre-wrap; }
+                .nb-mermaid-rendered { background: #ffffff; border-radius: 8px; padding: 0.6rem; text-align: center; overflow-x: auto; }
+                .nb-mermaid-rendered svg { max-width: 100%; height: auto; }
+                .nb-mermaid-error { color: var(--text-primary); font-size: 0.85rem; }
+                .nb-mermaid-error span { display: block; color: var(--text-secondary); margin: 0.25rem 0; word-break: break-word; }
+                .nb-mermaid-error pre { margin: 0.5rem 0 0; white-space: pre-wrap; }
+                .nb-rich-block-edit { position: absolute; top: 0.45rem; right: 0.45rem; display: inline-flex; align-items: center; gap: 0.3rem; background: var(--bg-card); color: var(--text-secondary); border: 1px solid var(--border-color); border-radius: 999px; padding: 0.22rem 0.55rem; font-size: 0.72rem; cursor: pointer; opacity: 0; transition: opacity 0.15s ease; }
+                .nb-math-block:hover .nb-rich-block-edit, .nb-mermaid-block:hover .nb-rich-block-edit, .nb-math-block.selected .nb-rich-block-edit, .nb-mermaid-block.selected .nb-rich-block-edit { opacity: 1; }
+                .nb-rich-block-editor { display: grid; gap: 0.35rem; }
+                .nb-rich-block-textarea { width: 100%; box-sizing: border-box; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.55rem 0.7rem; font-size: 0.86rem; resize: vertical; }
+                .nb-rich-block-textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+                .nb-rich-block-hint { font-size: 0.7rem; color: var(--text-secondary); }
+                .nb-inline-math { cursor: pointer; }
+                .nb-inline-math-fallback.error { color: var(--accent-color); border-bottom: 1px dashed var(--accent-color); }
+                .nb-math-fallback.error { color: var(--accent-color); }
+                .nb-inline-math.editing input { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--accent-color); border-radius: 6px; padding: 0.1rem 0.4rem; font-size: 0.9em; min-width: 9rem; }
                 .nb-prose img { max-width: 100%; border-radius: 10px; margin: 0.6rem 0; display: block; }
                 .nb-prose a { color: var(--accent-color); }
                 .nb-prose hr { border: none; border-top: 1px solid var(--border-color); margin: 1.2rem 0; }
@@ -2653,9 +2696,11 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 }
                 @media (max-width: 900px) {
                     .nb-menu-btn { display: inline-flex; }
-                    .nb-desktop-back { display: none; }
+                    .nb-sidebar-toggle { display: none; }
+                    .nb-rail { display: none; }
                     .nb-sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 3060; transform: translateX(-102%); transition: transform 0.2s ease; width: min(320px, 86vw); box-shadow: 12px 0 30px rgba(0,0,0,0.3); }
                     .nb-sidebar.open { transform: translateX(0); }
+                    .nb-body.sidebar-hidden .nb-sidebar { display: flex; }
                     .nb-sidebar-close { display: inline-flex; }
                     .nb-scrim { display: block; position: fixed; inset: 0; z-index: 3050; background: rgba(0,0,0,0.35); border: none; }
                     .nb-save-state { display: none; }

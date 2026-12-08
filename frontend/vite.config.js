@@ -40,8 +40,35 @@ export default defineConfig(() => {
                 },
                 workbox: {
                     globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+                    // Optional heavy renderers (Mermaid diagram types, KaTeX) are
+                    // loaded on demand by notes. Keep them out of the install-time
+                    // precache (~5 MB) and cache them at runtime on first use.
+                    globIgnores: [
+                        '**/mermaid.core-*.js',
+                        '**/katex-*.js',
+                        '**/KaTeX_*.woff',
+                        '**/KaTeX_*.woff2',
+                        '**/KaTeX_*.ttf',
+                        '**/cytoscape.esm-*.js',
+                        '**/elk-*.js',
+                        '**/diagram-*.js',
+                        '**/*Diagram-*.js',
+                        '**/render-*.js',
+                        '**/grid-*.js',
+                        '**/architectureDiagram-*.js'
+                    ],
                     maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-                    navigateFallbackDenylist: [/^\/api/]
+                    navigateFallbackDenylist: [/^\/api/],
+                    runtimeCaching: [
+                        {
+                            urlPattern: /\/assets\/.*\.(?:js|woff2?)$/,
+                            handler: 'CacheFirst',
+                            options: {
+                                cacheName: 'snowball-assets',
+                                expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 }
+                            }
+                        }
+                    ]
                 }
             })
         ].filter(Boolean),

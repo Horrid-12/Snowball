@@ -1,11 +1,10 @@
 import {
-    CalendarDays,
     FilePlus2,
     FileText,
     FolderClosed,
-    Network,
     Plus,
     Search,
+    Settings,
     Star,
     Tag as TagIcon,
     Trash2,
@@ -16,7 +15,6 @@ import { getNoteExcerpt, getNoteMeta, getNoteTitle } from '../../utils/noteMeta.
 const VIEWS = [
     { id: 'all', label: 'All notes', icon: FileText },
     { id: 'favorites', label: 'Favorites', icon: Star },
-    { id: 'daily', label: 'Daily notes', icon: CalendarDays },
     { id: 'trash', label: 'Trash', icon: Trash2 }
 ];
 
@@ -48,8 +46,9 @@ const NotesSidebar = ({
     onTag,
     onOpen,
     onCreate,
-    onCreateDaily,
-    onOpenGraph,
+    propertiesOpen,
+    onToggleProperties,
+    propertiesDisabled,
     onRestore,
     onDeleteForever,
     mobileOpen,
@@ -65,21 +64,13 @@ const NotesSidebar = ({
                     </button>
                     <button
                         type="button"
-                        className="nb-icon-btn"
-                        onClick={onCreateDaily}
-                        title="Open today's daily note"
-                        aria-label="Open today's daily note"
+                        className={`nb-icon-btn${propertiesOpen ? ' active' : ''}`}
+                        onClick={onToggleProperties}
+                        disabled={propertiesDisabled}
+                        title="Note properties and backlinks"
+                        aria-label="Toggle properties panel"
                     >
-                        <CalendarDays size={16} />
-                    </button>
-                    <button
-                        type="button"
-                        className="nb-icon-btn"
-                        onClick={onOpenGraph}
-                        title="Knowledge graph"
-                        aria-label="Open knowledge graph"
-                    >
-                        <Network size={16} />
+                        <Settings size={16} />
                     </button>
                     <button
                         type="button"
@@ -122,7 +113,6 @@ const NotesSidebar = ({
                                         if (id === 'trash') return meta.trashed;
                                         if (meta.trashed) return false;
                                         if (id === 'favorites') return meta.favorite;
-                                        if (id === 'daily') return Boolean(meta.daily);
                                         return true;
                                     }).length
                                 }
@@ -219,7 +209,6 @@ const NotesSidebar = ({
                                             </span>
                                             <span className="nb-note-meta">
                                                 <em>{meta.folder}</em>
-                                                {meta.daily && <em>{meta.daily}</em>}
                                                 <time>{formatDate(note.updatedAt)}</time>
                                             </span>
                                         </button>

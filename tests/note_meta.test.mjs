@@ -10,8 +10,6 @@ import {
     filterNotes,
     getAllNoteTags,
     getBacklinkSources,
-    getDailyNoteKey,
-    getDailyNoteTitle,
     getLinkedTitles,
     NOTE_TEMPLATES,
     parseNoteContent,
@@ -168,12 +166,6 @@ test('sorting is stable for updated, created, and title', () => {
         sortNotes(notes, 'title').map((entry) => entry.id),
         ['b', 'a']
     );
-});
-
-test('daily note keys and titles use local calendar dates', () => {
-    const date = new Date(2026, 0, 5);
-    assert.equal(getDailyNoteKey(date), '2026-01-05');
-    assert.equal(getDailyNoteTitle(date), 'Daily 2026-01-05');
 });
 
 test('every template has a unique id and real body', () => {
