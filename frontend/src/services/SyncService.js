@@ -1,14 +1,16 @@
 import { clearNoteDeletionMark, db, setOutboxFlushHandler } from '../db/db';
-import { hasPersistedSession, apiFetch } from '../utils/apiClient';
+import { apiFetch, hasPersistedSession } from '../utils/apiClient';
 
 let Network = null;
 
 const isCapacitorAndroid = (() => {
     try {
-        return typeof window !== 'undefined'
-            && window.Capacitor
-            && window.Capacitor.isNativePlatform()
-            && window.Capacitor.getPlatform() === 'android';
+        return (
+            typeof window !== 'undefined' &&
+            window.Capacitor &&
+            window.Capacitor.isNativePlatform() &&
+            window.Capacitor.getPlatform() === 'android'
+        );
     } catch {
         return false;
     }
@@ -54,7 +56,7 @@ class SyncService {
     async init() {
         if (Network) {
             try {
-                Network.addListener('networkStatusChange', status => {
+                Network.addListener('networkStatusChange', (status) => {
                     console.log('Network status changed:', status);
                     if (status.connected) {
                         this.debouncedSync();
@@ -90,7 +92,7 @@ class SyncService {
             }
 
             const mutations = await db.outbox.orderBy('timestamp').toArray();
-            
+
             for (const mutation of mutations) {
                 try {
                     const response = await apiFetch(mutation.url, {
@@ -112,7 +114,7 @@ class SyncService {
                             try {
                                 data = await response.json();
                             } catch (e) {
-                                console.warn("Response was ok but not JSON", e);
+                                console.warn('Response was ok but not JSON', e);
                             }
                         }
 
@@ -136,16 +138,19 @@ class SyncService {
                         }
 
                         if (mutation.type === 'notes_delete') {
-                            const noteId = mutation?.body?.note_id
-                                || mutation?.body?.id
-                                || mutation?.url?.split('/').filter(Boolean).pop();
+                            const noteId =
+                                mutation?.body?.note_id ||
+                                mutation?.body?.id ||
+                                mutation?.url?.split('/').filter(Boolean).pop();
                             if (noteId) {
                                 await clearNoteDeletionMark(String(noteId));
                             }
                         }
 
                         await db.outbox.delete(mutation.id);
-                        window.dispatchEvent(new CustomEvent('snowball-sync-complete', { detail: { type: mutation.type } }));
+                        window.dispatchEvent(
+                            new CustomEvent('snowball-sync-complete', { detail: { type: mutation.type } })
+                        );
                     } else if (response.status === 401 || response.status === 403) {
                         // Auth issue - stop syncing for now
                         console.warn('Sync stopped due to auth error');
@@ -167,7 +172,9 @@ class SyncService {
                         // backoff (15s doubling up to 5min). Without a scheduled
                         // retry the "will retry" message was a lie: the queue only
                         // replayed the next time something else triggered sync.
-                        console.error(`Server error during sync, retrying in ${Math.round(this.serverRetryDelay / 1000)}s`);
+                        console.error(
+                            `Server error during sync, retrying in ${Math.round(this.serverRetryDelay / 1000)}s`
+                        );
                         this.debouncedSync(this.serverRetryDelay);
                         this.serverRetryDelay = Math.min(this.serverRetryDelay * 2, this.maxServerRetryDelay);
                         break;

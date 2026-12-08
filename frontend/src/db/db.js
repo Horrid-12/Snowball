@@ -37,6 +37,21 @@ db.version(5).stores({
     calendarEvents: 'id, event_date'
 });
 
+db.version(6).stores({
+    tasks: 'id, isSticky, isCompleted, createdAt',
+    habits: 'id, name, score',
+    stats: 'id',
+    profile: 'id',
+    notes: 'id, title, updatedAt',
+    heatmap: 'id',
+    outbox: '++id, type, method, url, body, timestamp',
+    noteTombstones: 'id, deletedAt',
+    noteSecrets: 'id, type, createdAt',
+    calendarEvents: 'id, event_date',
+    documents: 'id, title, updatedAt',
+    documentTombstones: 'id, deletedAt'
+});
+
 // Registered by SyncService so every queued mutation flushes soon after
 // being written instead of waiting for the next online/reload/login event.
 let outboxFlushHandler = null;

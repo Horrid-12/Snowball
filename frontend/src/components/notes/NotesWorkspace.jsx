@@ -39,6 +39,7 @@ import {
     Redo2,
     Search,
     Star,
+    StickyNote,
     Strikethrough,
     Table as TableIcon,
     Trash2,
@@ -48,12 +49,13 @@ import {
     Upload,
     X
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from 'tiptap-markdown';
 import 'katex/dist/katex.min.css';
 
 import { useOnline } from '../../context/OnlineContext.jsx';
 import { db } from '../../db/db.js';
+import { migrateLocalDocuments } from '../../services/documentsStorage.js';
 import {
     deleteNoteForever,
     fetchCloudNotes,
@@ -154,7 +156,9 @@ const toolbarButton = (active = false) => ({
     flexShrink: 0
 });
 
-const NotesWorkspace = ({ onClose, initialContent }) => {
+const WordWorkspaceLazy = lazy(() => import('../word/WordWorkspace.jsx'));
+
+const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     const isOnline = useOnline();
 
     const [notes, setNotes] = useState([]);
@@ -176,6 +180,8 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
     const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
     const [infoOpen, setInfoOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1100 : true));
     const [graphOpen, setGraphOpen] = useState(false);
+    const [wordTargetId, setWordTargetId] = useState(null);
+    const [newFormat, setNewFormat] = useState('note');
     const [templatesOpen, setTemplatesOpen] = useState(false);
     const [exportOpen, setExportOpen] = useState(false);
     const [importOpen, setImportOpen] = useState(false);
@@ -423,11 +429,18 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
         }
     }
 
-    async function createRecord({ title: nextTitle, body = '', folder: nextFolder = 'Inbox', tags = [] }) {
+    async function createRecord({
+        title: nextTitle,
+        body = '',
+        folder: nextFolder = 'Inbox',
+        tags = [],
+        kind = 'note'
+    }) {
         const timestamp = Date.now();
         const id = `${timestamp}-${Math.random().toString(36).slice(2, 7)}`;
         const nextMeta = {
             ...DEFAULT_NOTE_META,
+            kind,
             folder: nextFolder || 'Inbox',
             tags,
             createdAt: timestamp
@@ -465,7 +478,7 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
         return record;
     }
 
-    async function createNote(templateId) {
+    async function createNote(templateId, format = 'note') {
         await flushSave();
         const template = getTemplate(templateId || 'blank');
         const stamp = new Date().toLocaleDateString([], { month: 'short', day: 'numeric' });
@@ -474,15 +487,28 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
         setView('all');
         setFolder(null);
         setTag(null);
-        await createRecord({
+        const record = await createRecord({
             title: nextTitle,
             body: template.body,
             folder: template.folder,
-            tags: template.tags || []
+            tags: template.tags || [],
+            kind: format
         });
+        if (format === 'document' && record) {
+            setWordTargetId(String(record.id));
+        }
     }
 
     async function selectNote(id) {
+        const target = notesRef.current.find((note) => String(note.id) === String(id));
+        if (target && parseNoteContent(target.content).meta.kind === 'document') {
+            if (dirtyRef.current) {
+                await commitSave({ force: true });
+            }
+            setWordTargetId(String(id));
+            setSidebarOpen(false);
+            return;
+        }
         if (String(id) === String(activeIdRef.current)) {
             setSidebarOpen(false);
             return;
@@ -836,15 +862,22 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
 
         const load = async () => {
             setLoading(true);
+            try {
+                await migrateLocalDocuments({ isOnline: isOnlineRef.current });
+            } catch {
+                // best-effort one-time migration; notes still load below
+            }
             let local = await loadLocalNotes();
 
             if (!cancelled) {
                 notesRef.current = local;
                 setNotes(local);
+                const isLibraryNote = (note) => parseNoteContent(note.content).meta.kind !== 'document';
                 const savedId = localStorage.getItem('snowball_active_note_id');
                 const preferred =
-                    local.find((note) => String(note.id) === String(savedId)) ||
-                    local.find((note) => !parseNoteContent(note.content).meta.trashed) ||
+                    (initialId ? local.find((note) => String(note.id) === String(initialId)) : null) ||
+                    local.find((note) => String(note.id) === String(savedId) && isLibraryNote(note)) ||
+                    local.find((note) => isLibraryNote(note) && !parseNoteContent(note.content).meta.trashed) ||
                     null;
                 setActiveId(preferred?.id || null);
             }
@@ -1555,6 +1588,21 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                             aria-label="Open knowledge graph"
                         >
                             <Network size={17} />
+                        </button>
+                        <button
+                            type="button"
+                            className="nb-icon-btn"
+                            disabled={!activeRecord || locked}
+                            onClick={async () => {
+                                await flushSave();
+                                updateActiveMeta({ kind: 'document' });
+                                await flushSave();
+                                setWordTargetId(String(activeId));
+                            }}
+                            title="Open in page view (Word)"
+                            aria-label="Open in page view"
+                        >
+                            <FileText size={17} />
                         </button>
                         {activeParsed.locked ? (
                             <button
@@ -2429,7 +2477,7 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 <div className="nb-modal" role="dialog" aria-modal="true" aria-label="New note from template">
                     <div className="nb-modal-card">
                         <header>
-                            <h3>New note</h3>
+                            <h3>{newFormat === 'document' ? 'New document' : 'New note'}</h3>
                             <button
                                 type="button"
                                 className="nb-icon-btn"
@@ -2439,9 +2487,38 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                                 <X size={18} />
                             </button>
                         </header>
+                        <div className="nb-format-toggle" role="tablist" aria-label="Format">
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={newFormat === 'note'}
+                                className={`nb-format-btn${newFormat === 'note' ? ' active' : ''}`}
+                                onClick={() => setNewFormat('note')}
+                            >
+                                <StickyNote size={15} /> Note
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={newFormat === 'document'}
+                                className={`nb-format-btn${newFormat === 'document' ? ' active' : ''}`}
+                                onClick={() => setNewFormat('document')}
+                            >
+                                <FileText size={15} /> Word document
+                            </button>
+                        </div>
+                        <p className="nb-format-hint">
+                            {newFormat === 'document'
+                                ? 'Opens in paginated page view with page setup and document toolbar.'
+                                : 'Opens in the notes editor with wikilinks and properties.'}
+                        </p>
                         <div className="nb-template-grid">
                             {NOTE_TEMPLATES.map((template) => (
-                                <button key={template.id} type="button" onClick={() => createNote(template.id)}>
+                                <button
+                                    key={template.id}
+                                    type="button"
+                                    onClick={() => createNote(template.id, newFormat)}
+                                >
                                     <FileText size={18} />
                                     <strong>{template.label}</strong>
                                     <span>{template.description}</span>
@@ -2773,6 +2850,11 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 .nb-modal-card header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.6rem; }
                 .nb-modal-card h3 { margin: 0; font-size: 1rem; }
                 .nb-template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.5rem; }
+                .nb-format-toggle { display: flex; gap: 0.35rem; margin-bottom: 0.4rem; }
+                .nb-format-btn { display: inline-flex; align-items: center; gap: 0.4rem; flex: 1; justify-content: center; background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-secondary); border-radius: 9px; padding: 0.5rem 0.6rem; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
+                .nb-format-btn.active { background: color-mix(in srgb, var(--accent-color) 16%, var(--bg-card)); border-color: var(--accent-color); color: var(--accent-color); }
+                .nb-format-hint { margin: 0 0 0.7rem; font-size: 0.72rem; color: var(--text-secondary); }
+                .nb-doc-icon { color: var(--accent-color); flex-shrink: 0; }
                 .nb-template-grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; text-align: left; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.7rem; color: var(--text-secondary); cursor: pointer; }
                 .nb-template-grid button:hover { border-color: var(--accent-color); color: var(--text-primary); }
                 .nb-template-grid strong { font-size: 0.8rem; color: var(--text-primary); }
@@ -2810,6 +2892,32 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                     .nb-statusbar span:nth-child(2), .nb-statusbar span:nth-child(4) { display: none; }
                 }
             `}</style>
+            {wordTargetId && (
+                <Suspense fallback={null}>
+                    <WordWorkspaceLazy
+                        initialId={wordTargetId}
+                        onClose={async () => {
+                            setWordTargetId(null);
+                            try {
+                                const local = await loadLocalNotes();
+                                notesRef.current = local;
+                                setNotes(local);
+                                const active = local.find((note) => String(note.id) === String(activeIdRef.current));
+                                if (!active || parseNoteContent(active.content).meta.kind === 'document') {
+                                    const firstNote = local.find(
+                                        (note) =>
+                                            parseNoteContent(note.content).meta.kind !== 'document' &&
+                                            !parseNoteContent(note.content).meta.trashed
+                                    );
+                                    setActiveId(firstNote?.id || null);
+                                }
+                            } catch {
+                                // keep current list
+                            }
+                        }}
+                    />
+                </Suspense>
+            )}
         </div>
     );
 };

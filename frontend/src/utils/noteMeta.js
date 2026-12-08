@@ -9,6 +9,11 @@ const LOCKED_PREFIX = '__SNOWBALL_LOCKED_NOTE_V1__';
 
 export const DEFAULT_FOLDER = 'Inbox';
 export const DEFAULT_NOTE_META = {
+    kind: 'note',
+    page: 'a4',
+    orientation: 'portrait',
+    margin: 'normal',
+    archived: false,
     folder: DEFAULT_FOLDER,
     folders: [],
     tags: [],
@@ -57,6 +62,11 @@ export const sanitizeMeta = (meta = {}) => {
     }).map(escapeForComment);
     const finalFolders = folders.length > 0 ? folders : [DEFAULT_FOLDER];
     return {
+        kind: merged.kind === 'document' ? 'document' : 'note',
+        page: ['a4', 'letter'].includes(merged.page) ? merged.page : 'a4',
+        orientation: merged.orientation === 'landscape' ? 'landscape' : 'portrait',
+        margin: ['narrow', 'normal', 'wide'].includes(merged.margin) ? merged.margin : 'normal',
+        archived: Boolean(merged.archived),
         folder: finalFolders[0],
         folders: finalFolders,
         tags: uniqueStrings(merged.tags, { limit: 30, maxLength: 60 }).map(escapeForComment),

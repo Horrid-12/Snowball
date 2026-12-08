@@ -294,6 +294,9 @@ const NotesSidebar = ({
                                     >
                                         <button type="button" className="nb-note-open" onClick={() => onOpen(note.id)}>
                                             <span className="nb-note-title">
+                                                {meta.kind === 'document' && (
+                                                    <FileText size={12} className="nb-doc-icon" />
+                                                )}
                                                 {meta.favorite && <Star size={12} className="nb-star" />}
                                                 {getNoteTitle(note)}
                                             </span>

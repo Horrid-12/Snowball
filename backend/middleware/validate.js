@@ -151,10 +151,12 @@ export const schemas = {
     noteUpsert: z.object({
         note_id: z.string().min(1, 'note_id is required').max(100, 'note_id must be at most 100 characters'),
         title: z.string().max(500, 'Title must be at most 500 characters').optional().default('Untitled'),
-        // 1 MB, not 100 KB: production already holds a ~374 KB note, and a lower
+        // 4 MB, not 100 KB: production already holds a ~374 KB note, and a lower
         // cap makes those notes permanently unsyncable (every 400 is discarded,
-        // so the edit never reaches the cloud). Express still caps bodies at 20 MB.
-        content: z.string().max(1000000, 'Content must be at most 1000000 characters').optional().default('')
+        // so the edit never reaches the cloud). Word documents in the unified
+        // collection carry inline images, which need the headroom. Express
+        // still caps bodies at 20 MB.
+        content: z.string().max(4000000, 'Content must be at most 4000000 characters').optional().default('')
     }),
     friendRequest: z.object({
         userId: z.union([

@@ -78,6 +78,24 @@ test('hashtag extraction ignores pasted hex colors and bare numbers', () => {
     assert.deepEqual(tags, ['cs', 'daily', 'abc']);
 });
 
+test('kind and page settings round-trip; legacy notes are notes', () => {
+    const doc = parseNoteContent(
+        serializeNoteContent({ kind: 'document', page: 'letter', orientation: 'landscape', margin: 'wide' }, '<p>Doc</p>')
+    );
+    assert.equal(doc.meta.kind, 'document');
+    assert.equal(doc.meta.page, 'letter');
+    assert.equal(doc.meta.orientation, 'landscape');
+    assert.equal(doc.meta.margin, 'wide');
+
+    const legacy = parseNoteContent('<p>Old note</p>');
+    assert.equal(legacy.meta.kind, 'note');
+    assert.equal(legacy.meta.page, 'a4');
+
+    const bogus = parseNoteContent(serializeNoteContent({ kind: 'spreadsheet', page: 'tabloid' }, '<p>x</p>'));
+    assert.equal(bogus.meta.kind, 'note');
+    assert.equal(bogus.meta.page, 'a4');
+});
+
 test('notes can belong to multiple folders; legacy folder derives folders', () => {
     const multi = serializeNoteContent({ folders: ['CS', 'Math'], folder: 'CS' }, '<p>Both</p>');
     const parsed = parseNoteContent(multi);
