@@ -8,6 +8,7 @@ import {
     extractTags,
     extractWikilinks,
     filterNotes,
+    getAllNoteFolders,
     getAllNoteTags,
     getBacklinkSources,
     getLinkedTitles,
@@ -70,6 +71,45 @@ test('wikilinks support aliases, sections, and spacing', () => {
 test('hashtags ignore URL fragments and deduplicate', () => {
     const tags = extractTags('<p>#cs and #cs/review, see https://example.com/page#section and #os</p>');
     assert.deepEqual(tags, ['cs', 'cs/review', 'os']);
+});
+
+test('hashtag extraction ignores pasted hex colors and bare numbers', () => {
+    const tags = extractTags('<p>#cs #000000 #0a0a0c #272 #3 (#ffffff) #0048E0/ #daily #a1b2c3 #abc</p>');
+    assert.deepEqual(tags, ['cs', 'daily', 'abc']);
+});
+
+test('notes can belong to multiple folders; legacy folder derives folders', () => {
+    const multi = serializeNoteContent({ folders: ['CS', 'Math'], folder: 'CS' }, '<p>Both</p>');
+    const parsed = parseNoteContent(multi);
+    assert.deepEqual(parsed.meta.folders, ['CS', 'Math']);
+    assert.equal(parsed.meta.folder, 'CS');
+
+    const legacy = parseNoteContent(serializeNoteContent({ folder: 'Lectures' }, '<p>Old</p>'));
+    assert.deepEqual(legacy.meta.folders, ['Lectures']);
+
+    // Renaming the primary folder must not resurrect the old name via the
+    // legacy `folder` mirror.
+    const renamed = parseNoteContent(serializeNoteContent({ folders: ['New'], folder: 'Old' }, '<p>R</p>'));
+    assert.deepEqual(renamed.meta.folders, ['New']);
+    assert.equal(renamed.meta.folder, 'New');
+
+    const notes = [
+        note('a', multi, 'A'),
+        note('b', serializeNoteContent({ folder: 'Math', trashed: true }, '<p>Trash</p>'), 'B'),
+        note('c', serializeNoteContent({ folder: 'Math' }, '<p>Math only</p>'), 'C')
+    ];
+    assert.deepEqual(getAllNoteFolders(notes), [
+        { folder: 'CS', count: 1 },
+        { folder: 'Math', count: 2 }
+    ]);
+    assert.deepEqual(
+        filterNotes(notes, { view: 'folder', folder: 'CS' }).map((entry) => entry.id),
+        ['a']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { view: 'folder', folder: 'Math' }).map((entry) => entry.id),
+        ['a', 'c']
+    );
 });
 
 test('backlinks find the source note and its context', () => {

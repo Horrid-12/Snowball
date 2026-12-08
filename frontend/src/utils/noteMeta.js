@@ -10,6 +10,7 @@ const LOCKED_PREFIX = '__SNOWBALL_LOCKED_NOTE_V1__';
 export const DEFAULT_FOLDER = 'Inbox';
 export const DEFAULT_NOTE_META = {
     folder: DEFAULT_FOLDER,
+    folders: [],
     tags: [],
     favorite: false,
     trashed: false,
@@ -43,8 +44,21 @@ const escapeForComment = (value) => String(value).replace(/-->/g, '--\u200b>');
 
 export const sanitizeMeta = (meta = {}) => {
     const merged = { ...DEFAULT_NOTE_META, ...(meta && typeof meta === 'object' ? meta : {}) };
+    // Multi-folder: `folders` is the source of truth when present. Legacy
+    // payloads have no `folders` key (or an empty one from defaults), so those
+    // derive from the single `folder`. `folder` mirrors folders[0] in the
+    // output so older builds/search still see a sensible primary folder.
+    // (Appending `folder` unconditionally would resurrect a renamed primary
+    // folder as a second membership.)
+    const hasFolders = Array.isArray(merged.folders) && merged.folders.length > 0;
+    const folders = uniqueStrings(hasFolders ? merged.folders : [merged.folder], {
+        limit: 20,
+        maxLength: 120
+    }).map(escapeForComment);
+    const finalFolders = folders.length > 0 ? folders : [DEFAULT_FOLDER];
     return {
-        folder: escapeForComment(merged.folder || DEFAULT_FOLDER).slice(0, 120),
+        folder: finalFolders[0],
+        folders: finalFolders,
         tags: uniqueStrings(merged.tags, { limit: 30, maxLength: 60 }).map(escapeForComment),
         favorite: Boolean(merged.favorite),
         trashed: Boolean(merged.trashed),
@@ -144,6 +158,16 @@ export const extractTags = (content) => {
     TAG_RE.lastIndex = 0;
     for (let match = TAG_RE.exec(text); match; match = TAG_RE.exec(text)) {
         const tag = match[2];
+        // Pasted CSS/HTML makes hex colors (#0a0a0c, #ffffff) and bare numbers
+        // (#272) look like hashtags; neither is a usable tag. Short all-letter
+        // tokens (#abc, #cafe) stay valid tags; 6/8-char hex is always a color.
+        const core = tag.replace(/\/+$/, '');
+        if (/^\d+$/.test(core)) continue;
+        if (
+            /^[0-9a-fA-F]+$/.test(core) &&
+            ([6, 8].includes(core.length) || ([3, 4].includes(core.length) && /\d/.test(core)))
+        )
+            continue;
         const key = tag.toLocaleLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
@@ -172,8 +196,12 @@ export const getAllNoteTags = (notes) => {
 export const getAllNoteFolders = (notes) => {
     const counts = new Map();
     (notes || []).forEach((note) => {
-        const folder = parseNoteContent(note?.content).meta.folder || DEFAULT_FOLDER;
-        counts.set(folder, (counts.get(folder) || 0) + 1);
+        const meta = parseNoteContent(note?.content).meta;
+        if (meta.trashed) return;
+        const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder || DEFAULT_FOLDER];
+        folders.forEach((folder) => {
+            counts.set(folder, (counts.get(folder) || 0) + 1);
+        });
     });
     return [...counts.entries()]
         .map(([folder, count]) => ({ folder, count }))
@@ -296,7 +324,10 @@ export const filterNotes = (notes, { view = 'all', folder = null, tag = null, se
         }
 
         if (view === 'favorites' && !meta.favorite) return false;
-        if (view === 'folder' && (meta.folder || DEFAULT_FOLDER) !== folder) return false;
+        if (view === 'folder' && folder) {
+            const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder || DEFAULT_FOLDER];
+            if (!folders.some((entry) => compareText(entry) === compareText(folder))) return false;
+        }
         if (view === 'tag' && tag) {
             const tags = locked ? meta.tags : [...meta.tags, ...extractTags(body)];
             if (!tags.some((entry) => compareText(entry) === compareText(tag))) return false;
@@ -306,6 +337,7 @@ export const filterNotes = (notes, { view = 'all', folder = null, tag = null, se
         const haystack = [
             getNoteTitle(note),
             meta.folder,
+            ...(meta.folders || []),
             ...meta.tags,
             locked ? '' : stripHtmlTags(body),
             locked ? '' : extractTags(body).join(' '),

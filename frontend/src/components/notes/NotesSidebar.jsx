@@ -1,16 +1,20 @@
 import {
+    ChevronDown,
+    ChevronRight,
     FilePlus2,
     FileText,
     FolderClosed,
+    Pencil,
     Plus,
     Search,
-    Settings,
     Star,
     Tag as TagIcon,
     Trash2,
     X
 } from 'lucide-react';
+import { useState } from 'react';
 import { getNoteExcerpt, getNoteMeta, getNoteTitle } from '../../utils/noteMeta.js';
+import { getTagColor, loadTagColors } from '../../utils/tagColors.js';
 
 const VIEWS = [
     { id: 'all', label: 'All notes', icon: FileText },
@@ -28,6 +32,17 @@ const formatDate = (value) => {
     return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 };
 
+const COLLAPSED_KEY = 'snowball_notes_collapsed_sections';
+
+const loadCollapsed = () => {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]');
+        return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+    } catch {
+        return [];
+    }
+};
+
 const NotesSidebar = ({
     notes,
     filtered,
@@ -43,17 +58,61 @@ const NotesSidebar = ({
     onSort,
     onView,
     onFolder,
+    onRenameFolder,
     onTag,
     onOpen,
     onCreate,
-    propertiesOpen,
-    onToggleProperties,
-    propertiesDisabled,
     onRestore,
     onDeleteForever,
     mobileOpen,
     onCloseMobile
 }) => {
+    const [collapsed, setCollapsed] = useState(loadCollapsed);
+    const [subjectColors] = useState(() => loadTagColors());
+    const [renamingFolder, setRenamingFolder] = useState(null);
+    const [renameValue, setRenameValue] = useState('');
+
+    const commitFolderRename = (oldName) => {
+        const next = renameValue.trim();
+        setRenamingFolder(null);
+        if (next && next !== oldName) onRenameFolder?.(oldName, next);
+    };
+
+    const toggleSection = (id) => {
+        setCollapsed((prev) => {
+            const next = prev.includes(id) ? prev.filter((entry) => entry !== id) : [...prev, id];
+            try {
+                localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+            } catch {
+                // Storage unavailable; collapse just won't persist.
+            }
+            return next;
+        });
+    };
+
+    const subjectColorFor = (name) => {
+        if (!name) return null;
+        const key = Object.keys(subjectColors).find((entry) => entry.toLowerCase() === String(name).toLowerCase());
+        return key ? getTagColor(key, subjectColors) : null;
+    };
+
+    const sectionHead = (id, Icon, title, count) => (
+        <h4>
+            <button
+                type="button"
+                className="nb-side-toggle"
+                onClick={() => toggleSection(id)}
+                aria-expanded={!collapsed.includes(id)}
+                title={collapsed.includes(id) ? `Expand ${title}` : `Minimize ${title}`}
+            >
+                {collapsed.includes(id) ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                <Icon size={14} />
+                {title}
+            </button>
+            {typeof count === 'number' ? <em>{count}</em> : null}
+        </h4>
+    );
+
     return (
         <aside className={`nb-sidebar${mobileOpen ? ' open' : ''}`} aria-label="Notes navigation">
             <div className="nb-sidebar-head">
@@ -61,16 +120,6 @@ const NotesSidebar = ({
                     <button type="button" className="nb-primary-btn" onClick={() => onCreate()} title="New note">
                         <Plus size={16} />
                         New
-                    </button>
-                    <button
-                        type="button"
-                        className={`nb-icon-btn${propertiesOpen ? ' active' : ''}`}
-                        onClick={onToggleProperties}
-                        disabled={propertiesDisabled}
-                        title="Note properties and backlinks"
-                        aria-label="Toggle properties panel"
-                    >
-                        <Settings size={16} />
                     </button>
                     <button
                         type="button"
@@ -122,54 +171,98 @@ const NotesSidebar = ({
                 </div>
 
                 <section className="nb-side-section">
-                    <h4>
-                        <FolderClosed size={14} />
-                        Folders
-                    </h4>
-                    <div className="nb-chip-list">
-                        <button
-                            type="button"
-                            className={`nb-tree-item${!folder && !tag ? ' active' : ''}`}
-                            onClick={() => onView('all')}
-                        >
-                            <span>Inbox &amp; all</span>
-                        </button>
-                        {folders.map((entry) => (
+                    {sectionHead('folders', FolderClosed, 'Folders')}
+                    {!collapsed.includes('folders') && (
+                        <div className="nb-chip-list">
                             <button
-                                key={entry.folder}
                                 type="button"
-                                className={`nb-tree-item${folder === entry.folder ? ' active' : ''}`}
-                                onClick={() => onFolder(entry.folder)}
+                                className={`nb-tree-item${!folder && !tag ? ' active' : ''}`}
+                                onClick={() => onView('all')}
                             >
-                                <span>{entry.folder}</span>
-                                <em>{entry.count}</em>
+                                <span>Inbox &amp; all</span>
                             </button>
-                        ))}
-                    </div>
+                            {folders.map((entry) => {
+                                const dot = subjectColorFor(entry.folder);
+                                if (renamingFolder === entry.folder) {
+                                    return (
+                                        <input
+                                            key={entry.folder}
+                                            className="nb-folder-rename-input"
+                                            value={renameValue}
+                                            onChange={(event) => setRenameValue(event.target.value)}
+                                            onFocus={(event) => event.currentTarget.select()}
+                                            onBlur={() => commitFolderRename(entry.folder)}
+                                            onKeyDown={(event) => {
+                                                if (event.key === 'Enter') {
+                                                    event.preventDefault();
+                                                    commitFolderRename(entry.folder);
+                                                } else if (event.key === 'Escape') {
+                                                    setRenamingFolder(null);
+                                                }
+                                            }}
+                                            autoFocus
+                                            aria-label="Folder name"
+                                        />
+                                    );
+                                }
+                                return (
+                                    <div key={entry.folder} className="nb-tree-row">
+                                        <button
+                                            type="button"
+                                            className={`nb-tree-item${folder === entry.folder ? ' active' : ''}`}
+                                            onClick={() => onFolder(entry.folder)}
+                                        >
+                                            <span className="nb-tree-label">
+                                                {dot && (
+                                                    <span
+                                                        className="nb-subject-dot"
+                                                        style={{ background: dot }}
+                                                        aria-hidden="true"
+                                                    />
+                                                )}
+                                                {entry.folder}
+                                            </span>
+                                            <em>{entry.count}</em>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="nb-tree-rename"
+                                            onClick={() => {
+                                                setRenamingFolder(entry.folder);
+                                                setRenameValue(entry.folder);
+                                            }}
+                                            title="Rename folder"
+                                            aria-label={`Rename folder ${entry.folder}`}
+                                        >
+                                            <Pencil size={12} />
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
                 </section>
 
                 <section className="nb-side-section">
-                    <h4>
-                        <TagIcon size={14} />
-                        Tags
-                    </h4>
-                    {tags.length === 0 ? (
-                        <p className="nb-side-empty">Type #tag inside a note to organise it.</p>
-                    ) : (
-                        <div className="nb-tag-cloud">
-                            {tags.map((entry) => (
-                                <button
-                                    key={entry.tag}
-                                    type="button"
-                                    className={`nb-tag${tag === entry.tag ? ' active' : ''}`}
-                                    onClick={() => onTag(entry.tag)}
-                                >
-                                    #{entry.tag}
-                                    <em>{entry.count}</em>
-                                </button>
-                            ))}
-                        </div>
-                    )}
+                    {sectionHead('tags', TagIcon, 'Tags')}
+                    {!collapsed.includes('tags') &&
+                        (tags.length === 0 ? (
+                            <p className="nb-side-empty">Type #tag inside a note to organise it.</p>
+                        ) : (
+                            <div className="nb-tag-cloud">
+                                {tags.map((entry) => (
+                                    <button
+                                        key={entry.tag}
+                                        type="button"
+                                        className={`nb-tag${tag === entry.tag ? ' active' : ''}`}
+                                        onClick={() => onTag(entry.tag)}
+                                    >
+                                        #{entry.tag}
+                                        <em>{entry.count}</em>
+                                    </button>
+                                ))}
+                            </div>
+                        ))}
                 </section>
 
                 <section className="nb-side-section nb-results">
@@ -208,7 +301,9 @@ const NotesSidebar = ({
                                                 {getNoteExcerpt(note, 90) || 'Empty note'}
                                             </span>
                                             <span className="nb-note-meta">
-                                                <em>{meta.folder}</em>
+                                                <em title={(meta.folders || [meta.folder]).join(', ')}>
+                                                    {(meta.folders || [meta.folder]).join(' · ')}
+                                                </em>
                                                 <time>{formatDate(note.updatedAt)}</time>
                                             </span>
                                         </button>

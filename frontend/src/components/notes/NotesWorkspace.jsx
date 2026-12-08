@@ -17,6 +17,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { saveAs } from 'file-saver';
 import {
     Bold,
+    Check,
     Code,
     Download,
     Expand,
@@ -65,6 +66,7 @@ import { stripHtmlTags } from '../../utils/htmlUtils.js';
 import { expandInlineMathHtml } from '../../utils/mathSyntax.js';
 import {
     compareText,
+    DEFAULT_FOLDER,
     DEFAULT_NOTE_META,
     extractTags,
     filterNotes,
@@ -171,6 +173,7 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
     const [sort, setSort] = useState('updated');
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+    const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
     const [infoOpen, setInfoOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1100 : true));
     const [graphOpen, setGraphOpen] = useState(false);
     const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -195,7 +198,6 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
     const [toolbarVersion, setToolbarVersion] = useState(0);
     const [tagInput, setTagInput] = useState('');
     const [folderInput, setFolderInput] = useState('');
-    const [creatingFolder, setCreatingFolder] = useState(false);
     const [bioAvailable, setBioAvailable] = useState(false);
     const [bioConfigured, setBioConfigured] = useState(false);
     const [outlineOpen, setOutlineOpen] = useState(false);
@@ -399,6 +401,28 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
         }
     }
 
+    async function renameFolder(oldName, newName) {
+        const next = String(newName || '').trim();
+        if (!next || next === oldName) return;
+        await flushSave();
+        const affected = notesRef.current.filter((note) => {
+            const meta = parseNoteContent(note.content).meta;
+            const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder];
+            return folders.some((entry) => compareText(entry) === compareText(oldName));
+        });
+        for (const note of affected) {
+            const meta = parseNoteContent(note.content).meta;
+            const folders = (meta.folders?.length > 0 ? meta.folders : [meta.folder]).map((entry) =>
+                compareText(entry) === compareText(oldName) ? next : entry
+            );
+            const deduped = [...new Map(folders.map((entry) => [compareText(entry), entry])).values()];
+            await applyRecordMeta(note.id, { folders: deduped });
+        }
+        if (folder && compareText(folder) === compareText(oldName)) {
+            setFolder(next);
+        }
+    }
+
     async function createRecord({ title: nextTitle, body = '', folder: nextFolder = 'Inbox', tags = [] }) {
         const timestamp = Date.now();
         const id = `${timestamp}-${Math.random().toString(36).slice(2, 7)}`;
@@ -546,10 +570,18 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
         updateActiveMeta({ tags: metaRef.current.tags.filter((entry) => entry !== value) });
     }
 
-    function setFolderName(value) {
-        updateActiveMeta({ folder: String(value || '').trim() || 'Inbox' });
+    function addMetaFolder(rawFolder) {
+        const value = String(rawFolder || '').trim();
+        if (!value) return;
+        if (!metaRef.current.folders.some((entry) => compareText(entry) === compareText(value))) {
+            updateActiveMeta({ folders: [...metaRef.current.folders, value] });
+        }
         setFolderInput('');
-        setCreatingFolder(false);
+    }
+
+    function removeMetaFolder(value) {
+        const next = metaRef.current.folders.filter((entry) => entry !== value);
+        updateActiveMeta({ folders: next.length > 0 ? next : [DEFAULT_FOLDER] });
     }
 
     // ------------------------------------------------------------------ editor
@@ -731,7 +763,6 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
             setMeta(parsed.meta);
             metaRef.current = parsed.meta;
             setFolderInput('');
-            setCreatingFolder(false);
             setTagInput('');
             dirtyRef.current = false;
             setSaveState('saved');
@@ -1405,14 +1436,72 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                     >
                         <PanelLeft size={18} />
                     </button>
-                    <button
-                        type="button"
-                        className="nb-icon-btn nb-menu-btn"
-                        onClick={() => setSidebarOpen(true)}
-                        aria-label="Open notes navigation"
-                    >
-                        <Menu size={18} />
-                    </button>
+                    <span className="nb-menu-wrap">
+                        <button
+                            type="button"
+                            className="nb-icon-btn nb-menu-btn"
+                            onClick={() => setSettingsMenuOpen((open) => !open)}
+                            title="Settings"
+                            aria-label="Settings menu"
+                            aria-haspopup="menu"
+                            aria-expanded={settingsMenuOpen}
+                        >
+                            <Menu size={18} />
+                        </button>
+                        {settingsMenuOpen && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="nb-menu-scrim"
+                                    aria-label="Close menu"
+                                    onClick={() => setSettingsMenuOpen(false)}
+                                />
+                                <div className="nb-menu" role="menu" aria-label="Settings">
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        disabled={!activeRecord || locked}
+                                        onClick={() => {
+                                            setInfoOpen((open) => !open);
+                                            setSettingsMenuOpen(false);
+                                        }}
+                                    >
+                                        <span>Properties</span>
+                                        {infoOpen && <Check size={15} />}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                            setGraphOpen(true);
+                                            setSettingsMenuOpen(false);
+                                        }}
+                                    >
+                                        <Network size={15} />
+                                        <span>Knowledge graph</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                            if (window.innerWidth <= 900) setSidebarOpen(true);
+                                            else setSidebarCollapsed((collapsed) => !collapsed);
+                                            setSettingsMenuOpen(false);
+                                        }}
+                                    >
+                                        <PanelLeft size={15} />
+                                        <span>
+                                            {window.innerWidth <= 900
+                                                ? 'Open notes navigation'
+                                                : sidebarCollapsed
+                                                  ? 'Show sidebar'
+                                                  : 'Hide sidebar'}
+                                        </span>
+                                    </button>
+                                </div>
+                            </>
+                        )}
+                    </span>
 
                     <input
                         className="nb-title-input"
@@ -1640,6 +1729,7 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                             setTag(null);
                             setView('folder');
                         }}
+                        onRenameFolder={renameFolder}
                         onTag={(nextTag) => {
                             setTag(nextTag);
                             setFolder(null);
@@ -1647,9 +1737,6 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                         }}
                         onOpen={selectNote}
                         onCreate={() => setTemplatesOpen(true)}
-                        propertiesOpen={infoOpen}
-                        onToggleProperties={() => setInfoOpen((open) => !open)}
-                        propertiesDisabled={!activeRecord || locked}
                         onRestore={restoreNote}
                         onDeleteForever={removeForever}
                         mobileOpen={sidebarOpen}
@@ -2052,7 +2139,9 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                                     <span>{words} words</span>
                                     <span>{characters} characters</span>
                                     <span>{readingMinutes} min read</span>
-                                    <span className="nb-status-folder">{meta.folder}</span>
+                                    <span className="nb-status-folder">
+                                        {(meta.folders || [meta.folder]).join(' · ')}
+                                    </span>
                                     {lockForm.error && <span className="nb-error">{lockForm.error}</span>}
                                 </footer>
                             </>
@@ -2074,55 +2163,43 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                                     </button>
                                 </div>
 
-                                <label className="nb-field">
-                                    <span>Folder</span>
-                                    <select
-                                        value={creatingFolder ? '__create_folder__' : meta.folder}
-                                        onChange={(event) => {
-                                            if (event.target.value === '__create_folder__') {
-                                                setFolderInput('');
-                                                setCreatingFolder(true);
-                                            } else {
-                                                setFolderName(event.target.value);
-                                            }
-                                        }}
-                                    >
-                                        {!noteFolders.some((entry) => entry.folder === meta.folder) && (
-                                            <option value={meta.folder}>{meta.folder}</option>
-                                        )}
-                                        {noteFolders.map((entry) => (
-                                            <option key={entry.folder} value={entry.folder}>
-                                                {entry.folder}
-                                            </option>
+                                <div className="nb-field">
+                                    <span>Folders</span>
+                                    <div className="nb-tag-edit">
+                                        {(meta.folders || [meta.folder]).map((entry) => (
+                                            <button
+                                                key={entry}
+                                                type="button"
+                                                className="nb-tag-pill"
+                                                onClick={() => removeMetaFolder(entry)}
+                                                title="Remove folder from note"
+                                            >
+                                                {entry} <X size={11} />
+                                            </button>
                                         ))}
-                                        <option value="__create_folder__">Create folder…</option>
-                                    </select>
-                                    {creatingFolder && (
                                         <input
+                                            list="nb-folder-options"
                                             value={folderInput}
                                             onChange={(event) => setFolderInput(event.target.value)}
-                                            onBlur={() => {
-                                                if (folderInput.trim()) {
-                                                    setFolderName(folderInput);
-                                                } else {
-                                                    setCreatingFolder(false);
-                                                }
-                                            }}
                                             onKeyDown={(event) => {
-                                                if (event.key === 'Enter') {
+                                                if (event.key === 'Enter' || event.key === ',') {
                                                     event.preventDefault();
-                                                    setFolderName(folderInput);
+                                                    addMetaFolder(folderInput);
                                                 } else if (event.key === 'Escape') {
                                                     setFolderInput('');
-                                                    setCreatingFolder(false);
                                                 }
                                             }}
-                                            placeholder="New folder name"
-                                            aria-label="New folder name"
-                                            autoFocus
+                                            onBlur={() => addMetaFolder(folderInput)}
+                                            placeholder="Add folder"
+                                            aria-label="Add folder"
                                         />
-                                    )}
-                                </label>
+                                        <datalist id="nb-folder-options">
+                                            {noteFolders.map((entry) => (
+                                                <option key={entry.folder} value={entry.folder} />
+                                            ))}
+                                        </datalist>
+                                    </div>
+                                </div>
 
                                 <div className="nb-field">
                                     <span>Tags</span>
@@ -2476,7 +2553,13 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 .nb-overlay { position: fixed; inset: 0; z-index: 3000; background: var(--bg-primary); display: flex; }
                 .nb-shell { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100dvh; background: var(--bg-primary); }
                 .nb-topbar { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); min-height: 52px; }
-                .nb-menu-btn { display: none; }
+                .nb-menu-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+                .nb-menu-scrim { position: fixed; inset: 0; z-index: 3055; background: transparent; border: none; padding: 0; }
+                .nb-menu { position: absolute; top: calc(100% + 6px); left: 0; min-width: 210px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); padding: 0.35rem; z-index: 3060; display: flex; flex-direction: column; gap: 2px; }
+                .nb-menu button { display: flex; align-items: center; gap: 0.5rem; width: 100%; text-align: left; background: transparent; border: none; color: var(--text-primary); font-size: 0.8rem; padding: 0.45rem 0.55rem; border-radius: 7px; cursor: pointer; }
+                .nb-menu button:hover:not(:disabled) { background: var(--hover-bg); }
+                .nb-menu button:disabled { opacity: 0.45; cursor: not-allowed; }
+                .nb-menu button span { flex: 1; }
                 .nb-title-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary); font-size: 1rem; font-weight: 700; padding: 0.35rem 0.25rem; outline: none; }
                 .nb-title-input:focus { background: var(--bg-card); border-radius: 6px; }
                 .nb-save-state { font-size: 0.72rem; color: var(--text-secondary); white-space: nowrap; }
@@ -2528,8 +2611,18 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                 .nb-side-section { margin-top: 0.9rem; }
                 .nb-side-section h4 { display: flex; align-items: center; gap: 0.35rem; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); margin: 0 0 0.4rem; }
                 .nb-side-section h4 em { margin-left: auto; }
+                .nb-side-toggle { display: inline-flex; align-items: center; gap: 0.35rem; background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+                .nb-side-toggle:hover { color: var(--accent-color); }
+                .nb-subject-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; display: inline-block; }
+                .nb-tree-label { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; }
                 .nb-chip-list { display: flex; flex-direction: column; gap: 1px; }
                 .nb-tree-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; border: none; background: transparent; color: var(--text-secondary); font-size: 0.78rem; padding: 0.35rem 0.5rem; border-radius: 6px; cursor: pointer; text-align: left; }
+                .nb-tree-row { display: flex; align-items: center; }
+                .nb-tree-row .nb-tree-item { flex: 1; min-width: 0; }
+                .nb-tree-rename { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; opacity: 0; flex-shrink: 0; }
+                .nb-tree-row:hover .nb-tree-rename, .nb-tree-rename:focus-visible { opacity: 1; }
+                .nb-tree-rename:hover { color: var(--accent-color); background: var(--bg-card); }
+                .nb-folder-rename-input { flex: 1; min-width: 0; background: var(--bg-card); border: 1px solid var(--accent-color); border-radius: 6px; color: var(--text-primary); font-size: 0.78rem; padding: 0.3rem 0.5rem; outline: none; }
                 .nb-tree-item:hover, .nb-tree-item.active { background: var(--bg-card); color: var(--text-primary); }
                 .nb-tree-item.active { color: var(--accent-color); font-weight: 600; }
                 .nb-tag-cloud { display: flex; flex-wrap: wrap; gap: 0.3rem; }
@@ -2695,8 +2788,6 @@ const NotesWorkspace = ({ onClose, initialContent }) => {
                     .nb-info-scrim { display: block; position: fixed; inset: 0; z-index: 3040; background: rgba(0,0,0,0.35); border: none; }
                 }
                 @media (max-width: 900px) {
-                    .nb-menu-btn { display: inline-flex; }
-                    .nb-sidebar-toggle { display: none; }
                     .nb-rail { display: none; }
                     .nb-sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 3060; transform: translateX(-102%); transition: transform 0.2s ease; width: min(320px, 86vw); box-shadow: 12px 0 30px rgba(0,0,0,0.3); }
                     .nb-sidebar.open { transform: translateX(0); }
