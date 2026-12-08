@@ -139,7 +139,7 @@ export default function AppearanceSetup({
                 };
             });
             setImportMessage(
-                `Imported${applied.themePreset ? ' preset' : ''} theme${importedTags.length > 0 ? ` and ${importedTags.length} tag${importedTags.length === 1 ? '' : 's'}` : ''} from backup.`
+                `Imported${applied.themePreset ? ' preset' : ''} theme${importedTags.length > 0 ? ` and ${importedTags.length} subject${importedTags.length === 1 ? '' : 's'}` : ''} from backup.`
             );
         } catch (error) {
             console.error('Failed to import themes and tags', error);
@@ -310,10 +310,11 @@ export default function AppearanceSetup({
                 <div className="onboarding-panel-title">
                     <Upload size={18} />
                     <div>
-                        <h3>Import themes &amp; tags</h3>
+                        <h3>Import themes &amp; subjects</h3>
                         <p>
-                            Bring a backup exported from Settings → Themes &amp; Tags. Applies the theme, style,
-                            colours, and tag colours live, and adds imported tag names to your unified tag list.
+                            Bring a backup exported from Settings → Themes &amp; Subjects. Applies the theme, style,
+                            colours, and subject colours live, and adds imported subject names to your unified subject
+                            list.
                         </p>
                     </div>
                 </div>
@@ -323,7 +324,7 @@ export default function AppearanceSetup({
                     onClick={importThemesAndTags}
                     disabled={importBusy}
                 >
-                    <Upload size={15} /> {importBusy ? 'Importing…' : 'Import themes & tags'}
+                    <Upload size={15} /> {importBusy ? 'Importing…' : 'Import themes & subjects'}
                 </button>
                 {importMessage ? (
                     <p className="onboarding-hint" role="status">
@@ -331,7 +332,7 @@ export default function AppearanceSetup({
                     </p>
                 ) : null}
                 <p className="onboarding-hint">
-                    Current tags: {state.workspace.subjects.length} in your unified list
+                    Current subjects: {state.workspace.subjects.length} in your unified list
                     {state.workspace.subjects.length > 0 ? ` (${state.workspace.subjects.join(', ')})` : ''}.
                 </p>
             </section>

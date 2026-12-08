@@ -181,7 +181,7 @@ const TaskForm = ({ onTaskAdded }) => {
                 <input
                     type="text"
                     name="tags"
-                    placeholder="Tags (comma-separated, e.g. Work, Health)"
+                    placeholder="Subjects (comma-separated, e.g. Work, Health)"
                     value={formData.tags}
                     onChange={handleChange}
                 />
@@ -196,7 +196,7 @@ const TaskForm = ({ onTaskAdded }) => {
                         borderRadius: '0.75rem'
                     }}>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                            Tag colors
+                            Subject colors
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                             {parsedTags.map((tag) => (

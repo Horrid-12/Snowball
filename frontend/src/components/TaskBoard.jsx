@@ -590,7 +590,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                                         </select>
                                         <input
                                             value={localTags}
-                                            placeholder="Tags..."
+                                            placeholder="Subjects..."
                                             onChange={(e) => {
                                                 setLocalTags(e.target.value);
                                                 handleLocalUpdate({ ...task, tags: e.target.value });

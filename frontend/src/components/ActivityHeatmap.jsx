@@ -710,7 +710,7 @@ const TagsPanel = ({ pieSlices, range, onRangeChange }) => {
         <div style={{ ...panelStyle, display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                    Task tags
+                    Task subjects
                 </div>
                 <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                     {[
@@ -783,7 +783,7 @@ const TagsPanel = ({ pieSlices, range, onRangeChange }) => {
                 </div>
             ) : (
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                    Add tags to tasks to see a tag breakdown here.
+                    Add subjects to tasks to see a subject breakdown here.
                 </div>
             )}
         </div>
@@ -1111,7 +1111,7 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
         },
         {
             key: 'tags',
-            title: 'Tag Breakdown',
+            title: 'Subject Breakdown',
             content: <TagsPanel pieSlices={pieSlices} range={tagRange} onRangeChange={setTagRange} />
         }
     ];

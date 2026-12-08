@@ -202,13 +202,13 @@ export default function WorkspaceSetup({ state, update, errors, spotifyConnected
 
                 <section className="onboarding-panel">
                     <ListEditor
-                        label="Tags"
-                        hint="One list for everything: Deep Work Timer subjects, task-board tag colours, and tags pre-filled on new tasks."
+                        label="Subjects"
+                        hint="One list for everything: Deep Work Timer subjects, task-board subject colours, and subjects pre-filled on new tasks."
                         placeholder={isStudent ? 'e.g. Organic Chemistry' : 'e.g. College'}
                         addLabel="Add"
                         items={tags}
                         onChange={updateTags}
-                        emptyCopy="No tags yet. Add a few now, or create them later when you need them."
+                        emptyCopy="No subjects yet. Add a few now, or create them later when you need them."
                     />
                 </section>
             </div>
