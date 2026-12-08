@@ -30,12 +30,14 @@ import {
     FilePlus2,
     FileText,
     Highlighter,
+    History,
     Image as ImageIcon,
     Italic,
     Link as LinkIcon,
     List,
     ListOrdered,
     PanelLeft,
+    Printer,
     Quote,
     Redo2,
     Search,
@@ -46,7 +48,6 @@ import {
     Trash2,
     Underline as UnderlineIcon,
     Undo2,
-    Upload,
     X
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -56,12 +57,12 @@ import 'katex/dist/katex.min.css';
 import { useOnline } from '../../context/OnlineContext.jsx';
 import { migrateLocalDocuments } from '../../services/documentsStorage.js';
 import {
-    deleteNoteForever as deleteDocumentForever,
     fetchCloudNotes as fetchCloudDocuments,
     loadLocalNotes as loadLocalDocuments,
     persistNote as persistDocument,
     reconcileCloudNotes as reconcileCloudDocuments
 } from '../../services/notesStorage.js';
+import { listVersions, recordVersion } from '../../services/versionHistory.js';
 import { nativeConfirm } from '../../utils/confirm.js';
 import { stripHtmlTags } from '../../utils/htmlUtils.js';
 import { expandInlineMathHtml } from '../../utils/mathSyntax.js';
@@ -72,7 +73,7 @@ import {
     serializeNoteContent as serializeDocumentContent
 } from '../../utils/noteMeta.js';
 import { countPageBreaks, estimatePages, getPageDims, PAGE_SIZES, readingMinutes } from '../../utils/wordDocUtils.js';
-import { InlineMath, RichCodeBlock } from '../notes/codeBlockViews.jsx';
+import { Callout, CodeHighlight, InlineMath, RichCodeBlock } from '../notes/codeBlockViews.jsx';
 
 const NotesWorkspaceLazy = lazy(() => import('../notes/NotesWorkspace.jsx'));
 
@@ -188,8 +189,6 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
     const [saveState, setSaveState] = useState('saved');
     const [lastSaved, setLastSaved] = useState(null);
     const [notice, setNotice] = useState('');
-    const [search, setSearch] = useState('');
-    const [listView, setListView] = useState('active');
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [exportOpen, setExportOpen] = useState(false);
@@ -197,11 +196,14 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
     const [linkUrl, setLinkUrl] = useState('');
     const [charsOpen, setCharsOpen] = useState(false);
     const [findOpen, setFindOpen] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const [historyVersions, setHistoryVersions] = useState([]);
+    const [previewVersionId, setPreviewVersionId] = useState(null);
     const [findQuery, setFindQuery] = useState('');
     const [replaceQuery, setReplaceQuery] = useState('');
     const [findInfo, setFindInfo] = useState('');
     const [showNotesMode, setShowNotesMode] = useState(false);
-    const [, setToolbarVersion] = useState(0);
+    const [toolbarVersion, setToolbarVersion] = useState(0);
 
     const documentsRef = useRef([]);
     const activeIdRef = useRef(null);
@@ -275,6 +277,8 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
             Markdown,
             RichCodeBlock,
             InlineMath,
+            Callout,
+            CodeHighlight,
             PageBreak
         ],
         content: '<p></p>',
@@ -295,11 +299,12 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         return () => {
             editor.off('transaction', bump);
             editor.off('selectionUpdate', bump);
+            if (editorRef.current === editor) editorRef.current = null;
         };
     }, [editor]);
 
     const buildStoredContent = useCallback(() => {
-        if (!editorRef.current) return null;
+        if (!editorRef.current || editorRef.current.isDestroyed) return null;
         return serializeDocumentContent(metaRef.current, editorRef.current.getHTML());
     }, []);
 
@@ -326,6 +331,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
             documentsRef.current = nextDocs;
             setDocuments(nextDocs);
             setLastSaved(new Date());
+            recordVersion(id, nextTitle, content);
             if (editSeqRef.current === seqAtStart) {
                 dirtyRef.current = false;
                 setSaveState(result.status === 'saved' ? 'saved' : 'queued');
@@ -419,7 +425,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
 
     // Load the active document into the editor (once per document).
     useEffect(() => {
-        if (!editor || !activeId) return;
+        if (!editor || editor.isDestroyed || !activeId) return;
         if (String(appliedIdRef.current) === String(activeId)) return;
         const doc = documents.find((entry) => String(entry.id) === String(activeId));
         if (!doc) return;
@@ -430,7 +436,10 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         titleRef.current = doc.title || 'Untitled document';
         setTitle(titleRef.current);
         applyingRef.current = true;
-        editor.commands.setContent(parsed.body || '<p></p>', { emitUpdate: false });
+        editor
+            .chain()
+            .setContent(parsed.body || '<p></p>', { emitUpdate: false })
+            .run();
         applyingRef.current = false;
         dirtyRef.current = false;
         setSaveState('saved');
@@ -451,27 +460,6 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         [documents, activeId]
     );
 
-    const parsedById = useMemo(() => {
-        const map = new Map();
-        documents.forEach((doc) => {
-            map.set(String(doc.id), parseDocumentContent(doc.content));
-        });
-        return map;
-    }, [documents]);
-
-    const visibleDocs = useMemo(() => {
-        const query = search.trim().toLocaleLowerCase();
-        return documents.filter((doc) => {
-            const docMeta = parsedById.get(String(doc.id))?.meta || sanitizeDocMeta();
-            if (docMeta.kind !== 'document') return false;
-            if (listView === 'trash' ? !docMeta.trashed : docMeta.trashed) return false;
-            if (listView === 'active' && docMeta.archived) return false;
-            if (listView === 'archived' && !docMeta.archived) return false;
-            if (!query) return true;
-            const body = parsedById.get(String(doc.id))?.body || '';
-            return `${doc.title || ''} ${stripHtmlTags(body)}`.toLocaleLowerCase().includes(query);
-        });
-    }, [documents, listView, parsedById, search]);
 
     const persistMetaPatch = useCallback(async (id, patch) => {
         const parsed = parseDocumentContent(documentsRef.current.find((doc) => String(doc.id) === String(id))?.content);
@@ -530,7 +518,6 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         }
         appliedIdRef.current = null;
         setActiveId(id);
-        setListView('active');
         setSidebarOpen(false);
         return id;
     };
@@ -544,20 +531,38 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         });
     };
 
-    const removeForever = async (id) => {
-        if (!(await nativeConfirm('Delete this document permanently? This cannot be undone.'))) return;
-        try {
-            await deleteDocumentForever(id, { isOnline: isOnlineRef.current });
-        } catch {
-            // Local copy is already gone; the delete stays queued for sync.
+    const openHistory = async () => {
+        if (!activeId) return;
+        setHistoryOpen(true);
+        setPreviewVersionId(null);
+        setHistoryVersions(await listVersions(activeId));
+    };
+
+    const restoreVersion = async (version) => {
+        const parsed = parseDocumentContent(version.content);
+        if (
+            !(await nativeConfirm(
+                `Restore the version from ${new Date(version.createdAt).toLocaleString()}? The current version is saved first.`
+            ))
+        ) {
+            return;
         }
-        const nextDocs = documentsRef.current.filter((doc) => String(doc.id) !== String(id));
-        documentsRef.current = nextDocs;
-        setDocuments(nextDocs);
-        if (String(activeIdRef.current) === String(id)) {
-            appliedIdRef.current = null;
-            setActiveId(nextDocs.length > 0 ? String(nextDocs[0].id) : null);
+        await flushSave();
+        if (version.title) {
+            titleRef.current = version.title;
+            setTitle(version.title);
         }
+        metaRef.current = parsed.meta;
+        setMeta(parsed.meta);
+        if (editorRef.current) {
+            applyingRef.current = true;
+            editorRef.current.chain().setContent(parsed.body || '<p></p>', { emitUpdate: false }).run();
+            applyingRef.current = false;
+        }
+        markDirty();
+        scheduleSave();
+        setHistoryOpen(false);
+        showNotice('Version restored.');
     };
 
     const closeWorkspace = async () => {
@@ -566,36 +571,6 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
     };
 
     // ------------------------------------------------------------- import
-
-    const importFile = (kind) => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = kind === 'docx' ? '.docx' : kind === 'md' ? '.md,.markdown' : '.txt';
-        input.onchange = async (event) => {
-            const file = event.target.files?.[0];
-            if (!file) return;
-            const baseTitle = file.name.replace(/\.(docx|md|markdown|txt)$/i, '') || 'Imported document';
-            try {
-                let body = '';
-                if (kind === 'docx') {
-                    const [{ default: mammoth }] = await Promise.all([import('mammoth')]);
-                    const result = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
-                    body = result.value;
-                } else {
-                    const text = await file.text();
-                    body =
-                        kind === 'md'
-                            ? (editorRef.current?.storage.markdown?.parser?.parse(text) ?? plainTextToHtml(text))
-                            : plainTextToHtml(text);
-                }
-                await createDocument({ title: baseTitle, body: body || '<p></p>' });
-                showNotice(`Imported ${file.name}`);
-            } catch (error) {
-                showNotice(`Import failed: ${error?.message || error}`);
-            }
-        };
-        input.click();
-    };
 
     const pickImage = () => {
         const input = document.createElement('input');
@@ -793,6 +768,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         const onKeyDown = (event) => {
             const metaKey = event.ctrlKey || event.metaKey;
             if (event.key === 'Escape') {
+                if (historyOpen) setHistoryOpen(false);
                 if (findOpen) setFindOpen(false);
                 if (exportOpen) setExportOpen(false);
                 if (charsOpen) setCharsOpen(false);
@@ -809,21 +785,35 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [charsOpen, exportOpen, findOpen, flushSave, linkOpen]);
+    }, [charsOpen, exportOpen, findOpen, flushSave, historyOpen, linkOpen]);
 
     // ------------------------------------------------------------------ ui
 
     const dims = getPageDims(meta);
-    const words = editor?.storage.characterCount.words() ?? 0;
-    const characters = editor?.storage.characterCount.characters() ?? 0;
-    const breaks = editor ? countPageBreaks(editor.getHTML()) : 0;
-    const pages = editor
-        ? estimatePages({
-              scrollHeight: editor.view?.dom?.scrollHeight || dims.contentHeight,
-              pageContentHeight: dims.contentHeight,
-              breaks
-          })
-        : 1;
+    const printSize = `${Math.round((dims.width * 25.4) / 96)}mm ${Math.round((dims.height * 25.4) / 96)}mm`;
+    const outline = useMemo(() => {
+        if (!editor || editor.isDestroyed) return [];
+        const entries = [];
+        editor.state.doc.descendants((node, pos) => {
+            if (node.type.name === 'heading') {
+                entries.push({ level: node.attrs.level || 1, text: node.textContent.trim().slice(0, 60), pos });
+            }
+        });
+        return entries;
+        // toolbarVersion bumps on every transaction, keeping the outline live.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editor, toolbarVersion]);
+    const words = editor && !editor.isDestroyed ? (editor.storage.characterCount.words() ?? 0) : 0;
+    const characters = editor && !editor.isDestroyed ? (editor.storage.characterCount.characters() ?? 0) : 0;
+    const breaks = editor && !editor.isDestroyed ? countPageBreaks(editor.getHTML()) : 0;
+    const pages =
+        editor && !editor.isDestroyed
+            ? estimatePages({
+                  scrollHeight: editor.view?.dom?.scrollHeight || dims.contentHeight,
+                  pageContentHeight: dims.contentHeight,
+                  breaks
+              })
+            : 1;
     const saveLabel =
         saveState === 'saving'
             ? 'Saving…'
@@ -917,11 +907,35 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-findbar span { font-size: 0.7rem; color: var(--text-secondary); }
                 .wd-linkbar, .wd-charbar { display: flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border-color); background: var(--bg-card); flex-wrap: wrap; }
                 .wd-charbar { margin: 0; border-left: none; border-right: none; border-top: none; }
+                .wd-modal { position: fixed; inset: 0; z-index: 3070; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+                .wd-modal-card { width: min(560px, 100%); max-height: 80vh; overflow-y: auto; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 1rem; box-shadow: 0 18px 50px rgba(0,0,0,0.45); }
+                .wd-modal-card header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.7rem; }
+                .wd-modal-card header h3 { margin: 0; font-size: 0.95rem; }
+                .wd-version-list { display: flex; flex-direction: column; gap: 0.45rem; }
+                .wd-version-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.55rem 0.7rem; }
+                .wd-version-main { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 0.1rem; text-align: left; background: transparent; border: none; color: var(--text-primary); cursor: pointer; }
+                .wd-version-main span { font-size: 0.7rem; color: var(--text-secondary); }
+                .wd-version-preview { flex-basis: 100%; font-size: 0.75rem; color: var(--text-secondary); background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.55rem 0.7rem; white-space: pre-wrap; }
                 .wd-pagesetup { margin: 0; border-left: none; border-right: none; border-top: none; min-width: 0; }
                 .wd-linkbar input { flex: 1; min-width: 160px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font-size: 0.75rem; padding: 0.3rem 0.45rem; }
                 .wd-charbar button { background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 6px; font-size: 0.85rem; padding: 0.25rem 0.45rem; cursor: pointer; }
                 .wd-page-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 1.25rem 1rem 3rem; background: color-mix(in srgb, var(--bg-secondary) 60%, var(--bg-primary)); }
                 .wd-page { background: #ffffff; color: #161616; margin: 0 auto; box-shadow: 0 6px 24px rgba(0,0,0,0.35); }
+                .wd-outline { flex: 1; min-height: 0; overflow-y: auto; padding: 0.75rem; }
+                .wd-outline h4 { margin: 0 0 0.45rem; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); }
+                .wd-outline-item { display: block; width: 100%; text-align: left; background: transparent; border: none; color: var(--text-secondary); font-size: 0.76rem; padding: 0.28rem 0.4rem; border-radius: 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .wd-outline-item:hover { background: var(--bg-card); color: var(--text-primary); }
+                @media print {
+                    @page { size: ${printSize}; margin: 0; @bottom-center { content: counter(page) ' / ' counter(pages); font-family: sans-serif; font-size: 9pt; color: #666; } }
+                    .wd-overlay { position: static !important; background: #ffffff !important; }
+                    .wd-topbar, .wd-sidebar, .wd-toolbar, .wd-findbar, .wd-linkbar, .wd-charbar, .wd-statusbar, .wd-scrim, .wd-notice, .wd-menu, .wd-menu-scrim { display: none !important; }
+                    .wd-shell, .wd-body, .wd-main { display: block !important; }
+                    .wd-page-scroll { overflow: visible !important; padding: 0 !important; background: #ffffff !important; }
+                    .wd-page { box-shadow: none !important; margin: 0 !important; width: 100% !important; min-height: 0 !important; padding: ${dims.margin}px !important; background-image: none !important; }
+                    .wd-prose .ProseMirror { min-height: 0 !important; }
+                    .wd-page-break { break-after: page; border-top: none; }
+                    .wd-page-break::after { content: none; }
+                }
                 .wd-prose { outline: none; font-family: Georgia, 'Times New Roman', serif; font-size: 12pt; line-height: 1.6; min-height: 100%; }
                 .wd-prose p { margin: 0 0 0.6em; }
                 .wd-prose h1 { font-size: 24pt; line-height: 1.25; margin: 0 0 0.7em; }
@@ -942,6 +956,23 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-prose .selectedCell { background: #dbeafe; }
                 .wd-page-break { border: none; border-top: 2px dashed #b0b0b0; margin: 1.5em 0; position: relative; height: 0; }
                 .wd-page-break::after { content: 'Page break'; position: absolute; right: 0; top: -0.65em; background: #fff; padding: 0 0.4em; font-size: 9pt; color: #888; font-family: system-ui, sans-serif; }
+                .nb-callout { border: 1px solid #ddd; border-left: 4px solid #2563eb; border-radius: 10px; background: #eff6ff; padding: 0.7rem 0.9rem; margin: 0.8rem 0; }
+                .nb-callout.tip { border-left-color: #16a34a; background: #f0fdf4; }
+                .nb-callout.warning { border-left-color: #d97706; background: #fffbeb; }
+                .nb-callout.success { border-left-color: #059669; background: #ecfdf5; }
+                .nb-callout.danger { border-left-color: #dc2626; background: #fef2f2; }
+                .nb-callout.selected { outline: 2px solid #2563eb; outline-offset: 1px; }
+                .nb-callout-head { display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; font-weight: 700; margin-bottom: 0.3rem; }
+                .nb-callout-body > *:last-child { margin-bottom: 0; }
+                .nb-callout-types { margin-left: auto; display: none; gap: 0.2rem; }
+                .nb-callout:hover .nb-callout-types, .nb-callout.selected .nb-callout-types { display: inline-flex; }
+                .nb-callout-types button { background: #fff; border: 1px solid #ccc; color: #555; border-radius: 999px; font-size: 0.62rem; font-weight: 700; padding: 0.12rem 0.45rem; cursor: pointer; }
+                .nb-callout-types button.active { color: #2563eb; border-color: #2563eb; }
+                .wd-prose .tok-keyword { color: #7c3aed; }
+                .wd-prose .tok-string { color: #15803d; }
+                .wd-prose .tok-comment { color: #6b7280; font-style: italic; }
+                .wd-prose .tok-number { color: #c2410c; }
+                .wd-prose .tok-type { color: #1d4ed8; }
                 .nb-math-block, .nb-mermaid-block { position: relative; background: #f7f7f7; border: 1px solid #ddd; border-radius: 10px; padding: 0.9rem 1rem; margin: 0.8rem 0; overflow-x: auto; }
                 .nb-math-block.selected, .nb-mermaid-block.selected { outline: 2px solid var(--accent-color); outline-offset: 1px; }
                 .nb-math-rendered { text-align: center; overflow-x: auto; }
@@ -1033,6 +1064,26 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                     >
                         <BookOpen size={14} /> Notes view
                     </button>
+                    <button
+                        type="button"
+                        className="wd-icon-btn"
+                        disabled={!activeDoc}
+                        onClick={() => window.print()}
+                        title="Print / save as PDF"
+                        aria-label="Print document"
+                    >
+                        <Printer size={17} />
+                    </button>
+                    <button
+                        type="button"
+                        className="wd-icon-btn"
+                        disabled={!activeDoc}
+                        onClick={openHistory}
+                        title="Version history"
+                        aria-label="Open version history"
+                    >
+                        <History size={17} />
+                    </button>
                     <span className="wd-menu-wrap">
                         <button
                             type="button"
@@ -1089,136 +1140,29 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                         aria-label="Documents"
                         style={sidebarCollapsed ? { display: 'none' } : undefined}
                     >
-                        <div className="wd-sidebar-head">
-                            <div className="wd-sidebar-actions">
-                                <button type="button" className="wd-primary-btn" onClick={() => createDocument()}>
-                                    <FilePlus2 size={16} /> New
-                                </button>
-                                <button
-                                    type="button"
-                                    className="wd-secondary-btn"
-                                    onClick={() => importFile('docx')}
-                                    title="Import DOCX"
-                                >
-                                    <Upload size={15} /> DOCX
-                                </button>
-                                <button
-                                    type="button"
-                                    className="wd-secondary-btn"
-                                    onClick={() => importFile('md')}
-                                    title="Import Markdown"
-                                >
-                                    MD
-                                </button>
-                                <button
-                                    type="button"
-                                    className="wd-secondary-btn"
-                                    onClick={() => importFile('txt')}
-                                    title="Import text"
-                                >
-                                    TXT
-                                </button>
-                            </div>
-                            <label className="wd-search">
-                                <Search size={15} />
-                                <input
-                                    value={search}
-                                    onChange={(event) => setSearch(event.target.value)}
-                                    placeholder="Search documents"
-                                    aria-label="Search documents"
-                                />
-                            </label>
-                            <div className="wd-tabs" role="tablist" aria-label="Document lists">
-                                {[
-                                    ['active', 'Documents'],
-                                    ['archived', 'Archived'],
-                                    ['trash', 'Trash']
-                                ].map(([id, label]) => (
-                                    <button
-                                        key={id}
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={listView === id}
-                                        className={`wd-tab${listView === id ? ' active' : ''}`}
-                                        onClick={() => setListView(id)}
-                                    >
-                                        {label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                        <div className="wd-doc-list">
-                            {loading ? (
-                                <p className="wd-side-empty">Loading documents…</p>
-                            ) : visibleDocs.length === 0 ? (
-                                <p className="wd-side-empty">Nothing here yet. Create a document to start.</p>
+                        <section className="wd-outline" aria-label="Document outline">
+                            <h4>Outline</h4>
+                            {outline.length === 0 ? (
+                                <p className="wd-side-empty">
+                                    No headings yet. Add Heading 1–4 styles to build an outline.
+                                </p>
                             ) : (
-                                visibleDocs.map((doc) => {
-                                    const parsed = parsedById.get(String(doc.id));
-                                    const excerpt = stripHtmlTags(parsed?.body || '')
-                                        .trim()
-                                        .slice(0, 90);
-                                    const isActive = String(doc.id) === String(activeId);
-                                    return (
-                                        <div key={doc.id} className={`wd-doc-item${isActive ? ' active' : ''}`}>
-                                            <button
-                                                type="button"
-                                                className="wd-doc-open"
-                                                onClick={() => selectDocument(doc.id)}
-                                            >
-                                                <span className="wd-doc-title">{doc.title || 'Untitled document'}</span>
-                                                <span className="wd-doc-excerpt">{excerpt || 'Empty document'}</span>
-                                                <span className="wd-doc-meta">
-                                                    <span>{formatDate(doc.updatedAt)}</span>
-                                                    <span>{PAGE_SIZES[parsed?.meta.page || 'a4'].label}</span>
-                                                </span>
-                                            </button>
-                                            <div className="wd-doc-actions">
-                                                {listView === 'trash' ? (
-                                                    <>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => persistMetaPatch(doc.id, { trashed: false })}
-                                                        >
-                                                            Restore
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            className="danger"
-                                                            onClick={() => removeForever(doc.id)}
-                                                        >
-                                                            Delete forever
-                                                        </button>
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <button type="button" onClick={() => duplicateDocument(doc)}>
-                                                            Duplicate
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                persistMetaPatch(doc.id, {
-                                                                    archived: !parsed?.meta.archived
-                                                                })
-                                                            }
-                                                        >
-                                                            {parsed?.meta.archived ? 'Unarchive' : 'Archive'}
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => persistMetaPatch(doc.id, { trashed: true })}
-                                                        >
-                                                            Trash
-                                                        </button>
-                                                    </>
-                                                )}
-                                            </div>
-                                        </div>
-                                    );
-                                })
+                                outline.map((entry, index) => (
+                                    <button
+                                        key={`${entry.pos}-${index}`}
+                                        type="button"
+                                        className="wd-outline-item"
+                                        style={{ paddingLeft: `${0.4 + (entry.level - 1) * 0.85}rem` }}
+                                        onClick={() =>
+                                            editor?.chain().focus().setTextSelection(entry.pos).scrollIntoView().run()
+                                        }
+                                        title={entry.text}
+                                    >
+                                        {entry.text || `Heading ${entry.level}`}
+                                    </button>
+                                ))
                             )}
-                        </div>
+                        </section>
                     </aside>
 
                     {sidebarOpen && (
@@ -1691,7 +1635,10 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                                             width: dims.width,
                                             minHeight: dims.height,
                                             maxWidth: '100%',
-                                            padding: dims.margin
+                                            padding: dims.margin,
+                                            backgroundImage: `linear-gradient(to bottom, transparent ${dims.height - 1}px, #9ca3af ${dims.height - 1}px, #9ca3af ${dims.height}px)`,
+                                            backgroundSize: `100% ${dims.height}px`,
+                                            backgroundRepeat: 'repeat-y'
                                         }}
                                     >
                                         <EditorContent editor={editor} className="wd-prose" />
@@ -1705,6 +1652,64 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 {notice && (
                     <div className="wd-notice" role="status">
                         {notice}
+                    </div>
+                )}
+
+                {historyOpen && (
+                    <div className="wd-modal" role="dialog" aria-modal="true" aria-label="Version history">
+                        <div className="wd-modal-card">
+                            <header>
+                                <h3>Version history</h3>
+                                <button
+                                    type="button"
+                                    className="wd-icon-btn"
+                                    onClick={() => setHistoryOpen(false)}
+                                    aria-label="Close version history"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </header>
+                            {historyVersions.length === 0 ? (
+                                <p className="wd-side-empty">
+                                    No saved versions yet. Versions are captured automatically while you edit (at most
+                                    one every 5 minutes, kept on this device).
+                                </p>
+                            ) : (
+                                <div className="wd-version-list">
+                                    {historyVersions.map((version) => {
+                                        const parsed = parseDocumentContent(version.content);
+                                        const preview = previewVersionId === version.id;
+                                        return (
+                                            <div key={version.id} className="wd-version-row">
+                                                <button
+                                                    type="button"
+                                                    className="wd-version-main"
+                                                    onClick={() => setPreviewVersionId(preview ? null : version.id)}
+                                                >
+                                                    <strong>{new Date(version.createdAt).toLocaleString()}</strong>
+                                                    <span>
+                                                        {(version.content.length / 1024).toFixed(1)} KB ·{' '}
+                                                        {version.title || ''}
+                                                    </span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="wd-secondary-btn"
+                                                    onClick={() => restoreVersion(version)}
+                                                >
+                                                    Restore
+                                                </button>
+                                                {preview && (
+                                                    <div className="wd-version-preview">
+                                                        {stripHtmlTags(parsed.body).slice(0, 600) || 'Empty'}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 )}
 

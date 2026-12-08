@@ -14,6 +14,8 @@ import {
     getLinkedTitles,
     NOTE_TEMPLATES,
     parseNoteContent,
+    renameTagInBody,
+    renameTagInList,
     serializeNoteContent,
     sortNotes
 } from '../frontend/src/utils/noteMeta.js';
@@ -76,6 +78,32 @@ test('hashtags ignore URL fragments and deduplicate', () => {
 test('hashtag extraction ignores pasted hex colors and bare numbers', () => {
     const tags = extractTags('<p>#cs #000000 #0a0a0c #272 #3 (#ffffff) #0048E0/ #daily #a1b2c3 #abc</p>');
     assert.deepEqual(tags, ['cs', 'daily', 'abc']);
+});
+
+test('tag rename rewrites lists (incl. nested + merge dedupe) and body hashtags', () => {
+    assert.deepEqual(renameTagInList(['cs', 'cs/review', 'os'], 'cs', 'comp-sci'), ['comp-sci', 'comp-sci/review', 'os']);
+    assert.deepEqual(renameTagInList(['cs', 'comp-sci'], 'cs', 'comp-sci'), ['comp-sci']);
+    assert.equal(
+        renameTagInBody('<p>#cs and #cs/review and #cstream</p>', 'cs', 'comp-sci'),
+        '<p>#comp-sci and #comp-sci/review and #cstream</p>'
+    );
+});
+
+test('pinned and recent views filter by meta and updatedAt', () => {
+    const now = Date.now();
+    const notes = [
+        note('a', serializeNoteContent({ pinned: true }, '<p>A</p>'), 'A', now),
+        note('b', serializeNoteContent({}, '<p>B</p>'), 'B', now - 8 * 24 * 3600 * 1000),
+        note('c', serializeNoteContent({}, '<p>C</p>'), 'C', now)
+    ];
+    assert.deepEqual(
+        filterNotes(notes, { view: 'pinned' }).map((entry) => entry.id),
+        ['a']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { view: 'recent' }).map((entry) => entry.id).sort(),
+        ['a', 'c']
+    );
 });
 
 test('kind and page settings round-trip; legacy notes are notes', () => {

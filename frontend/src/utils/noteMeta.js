@@ -17,6 +17,7 @@ export const DEFAULT_NOTE_META = {
     folder: DEFAULT_FOLDER,
     folders: [],
     tags: [],
+    pinned: false,
     favorite: false,
     trashed: false,
     daily: null,
@@ -70,6 +71,7 @@ export const sanitizeMeta = (meta = {}) => {
         folder: finalFolders[0],
         folders: finalFolders,
         tags: uniqueStrings(merged.tags, { limit: 30, maxLength: 60 }).map(escapeForComment),
+        pinned: Boolean(merged.pinned),
         favorite: Boolean(merged.favorite),
         trashed: Boolean(merged.trashed),
         daily: merged.daily ? escapeForComment(merged.daily).slice(0, 40) : null,
@@ -187,6 +189,30 @@ export const extractTags = (content) => {
 };
 
 export const getNoteMeta = (note) => parseNoteContent(note?.content).meta;
+
+/**
+ * Rename a tag (and its nested children) in a tag list, deduping merges:
+ * `old` → `next`, `old/sub` → `next/sub`.
+ */
+export const renameTagInList = (tags, oldName, newName) => {
+    const oldKey = compareText(oldName);
+    const renamed = (Array.isArray(tags) ? tags : []).map((tag) => {
+        const key = compareText(tag);
+        if (key === oldKey) return newName;
+        if (key.startsWith(`${oldKey}/`)) return `${newName}${String(tag).trim().slice(String(oldName).trim().length)}`;
+        return tag;
+    });
+    return uniqueStrings(renamed, { limit: 30, maxLength: 60 });
+};
+
+/**
+ * Rewrite `#old` hashtags in body HTML/text to `#new`, including nested
+ * `#old/sub` → `#new/sub`. Longer tags merely starting with `old` are kept.
+ */
+export const renameTagInBody = (body, oldName, newName) => {
+    const escaped = String(oldName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return String(body || '').replace(new RegExp(`#${escaped}(?![\\w-])`, 'g'), `#${newName}`);
+};
 
 export const getAllNoteTags = (notes) => {
     const counts = new Map();
@@ -334,6 +360,8 @@ export const filterNotes = (notes, { view = 'all', folder = null, tag = null, se
         }
 
         if (view === 'favorites' && !meta.favorite) return false;
+        if (view === 'pinned' && !meta.pinned) return false;
+        if (view === 'recent' && Date.now() - (note.updatedAt || 0) > 7 * 24 * 3600 * 1000) return false;
         if (view === 'folder' && folder) {
             const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder || DEFAULT_FOLDER];
             if (!folders.some((entry) => compareText(entry) === compareText(folder))) return false;

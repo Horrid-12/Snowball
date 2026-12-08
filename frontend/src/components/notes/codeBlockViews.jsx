@@ -1,9 +1,10 @@
-import { InputRule, Node as TiptapNode } from '@tiptap/core';
+import { Extension, InputRule, Node as TiptapNode } from '@tiptap/core';
 import CodeBlock from '@tiptap/extension-code-block';
 import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
 import DOMPurify from 'dompurify';
-import { Pencil } from 'lucide-react';
+import { CheckCircle2, Info, Lightbulb, OctagonAlert, Pencil, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { getDisplayMathLatex, getRichBlockKind, splitInlineMath } from '../../utils/mathSyntax.js';
@@ -176,7 +177,10 @@ const MathBlockView = ({ node, editor, getPos, selected }) => {
                     onDoubleClick={() => setEditing(true)}
                 />
             ) : (
-                <pre className={loadError ? 'nb-math-fallback error' : 'nb-math-fallback'} title={loadError || undefined}>
+                <pre
+                    className={loadError ? 'nb-math-fallback error' : 'nb-math-fallback'}
+                    title={loadError || undefined}
+                >
                     {latex || 'Empty math'}
                 </pre>
             )}
@@ -240,7 +244,9 @@ const MermaidBlockView = ({ node, editor, getPos, selected }) => {
             ) : svg ? (
                 <div
                     className="nb-mermaid-rendered"
-                    dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true, html: true } }) }}
+                    dangerouslySetInnerHTML={{
+                        __html: DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true, html: true } })
+                    }}
                     onDoubleClick={() => setEditing(true)}
                 />
             ) : (
@@ -531,5 +537,233 @@ export const InlineMath = TiptapNode.create({
                 }
             }
         };
+    }
+});
+
+// ------------------------------------------------------------------ callouts
+
+const CALLOUT_TYPES = [
+    { id: 'note', label: 'Note', icon: Info },
+    { id: 'tip', label: 'Tip', icon: Lightbulb },
+    { id: 'warning', label: 'Warning', icon: TriangleAlert },
+    { id: 'success', label: 'Success', icon: CheckCircle2 },
+    { id: 'danger', label: 'Danger', icon: OctagonAlert }
+];
+
+const CalloutView = ({ node, updateAttributes, selected }) => {
+    const type = CALLOUT_TYPES.some((entry) => entry.id === node.attrs.calloutType) ? node.attrs.calloutType : 'note';
+    const meta = CALLOUT_TYPES.find((entry) => entry.id === type) || CALLOUT_TYPES[0];
+    const Icon = meta.icon;
+    return (
+        <NodeViewWrapper className={`nb-callout ${type}${selected ? ' selected' : ''}`} data-callout={type}>
+            <div className="nb-callout-head" contentEditable={false}>
+                <Icon size={15} />
+                <span>{meta.label}</span>
+                <span className="nb-callout-types">
+                    {CALLOUT_TYPES.map((entry) => (
+                        <button
+                            key={entry.id}
+                            type="button"
+                            className={entry.id === type ? 'active' : ''}
+                            title={`${entry.label} callout`}
+                            aria-label={`${entry.label} callout`}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => updateAttributes({ calloutType: entry.id })}
+                        >
+                            {entry.label}
+                        </button>
+                    ))}
+                </span>
+            </div>
+            <NodeViewContent className="nb-callout-body" />
+        </NodeViewWrapper>
+    );
+};
+
+export const Callout = TiptapNode.create({
+    name: 'callout',
+    group: 'block',
+    content: 'block+',
+    defining: true,
+    addAttributes() {
+        return {
+            calloutType: {
+                default: 'note',
+                parseHTML: (element) => element.getAttribute('data-callout') || 'note',
+                renderHTML: (attributes) => ({ 'data-callout': attributes.calloutType || 'note' })
+            }
+        };
+    },
+    parseHTML() {
+        return [{ tag: 'div[data-callout]' }];
+    },
+    renderHTML({ HTMLAttributes }) {
+        return [
+            'div',
+            {
+                ...HTMLAttributes,
+                class: `nb-callout ${HTMLAttributes['data-callout'] || HTMLAttributes.calloutType || 'note'}`
+            },
+            0
+        ];
+    },
+    addNodeView() {
+        return ReactNodeViewRenderer(CalloutView);
+    },
+    addCommands() {
+        return {
+            setCallout:
+                (attrs) =>
+                ({ commands }) =>
+                    commands.wrapIn(this.name, attrs)
+        };
+    }
+});
+
+// ------------------------------------------------------- code highlighting
+
+const CODE_KEYWORDS = new Set([
+    'const',
+    'let',
+    'var',
+    'function',
+    'return',
+    'if',
+    'else',
+    'for',
+    'while',
+    'do',
+    'switch',
+    'case',
+    'break',
+    'continue',
+    'new',
+    'class',
+    'extends',
+    'import',
+    'export',
+    'from',
+    'default',
+    'async',
+    'await',
+    'try',
+    'catch',
+    'finally',
+    'throw',
+    'typeof',
+    'instanceof',
+    'in',
+    'of',
+    'this',
+    'self',
+    'null',
+    'undefined',
+    'true',
+    'false',
+    'void',
+    'delete',
+    'yield',
+    'static',
+    'get',
+    'set',
+    'public',
+    'private',
+    'protected',
+    'void',
+    'int',
+    'float',
+    'double',
+    'boolean',
+    'char',
+    'long',
+    'short',
+    'byte',
+    'print',
+    'println',
+    'fn',
+    'pub',
+    'mod',
+    'impl',
+    'struct',
+    'enum',
+    'trait',
+    'match',
+    'where',
+    'mut',
+    'ref',
+    'move',
+    'func',
+    'go',
+    'chan',
+    'defer',
+    'package',
+    'range',
+    'def',
+    'lambda',
+    'pass',
+    'raise',
+    'with',
+    'as',
+    'global',
+    'nonlocal',
+    'assert',
+    'del',
+    'is',
+    'not',
+    'and',
+    'or'
+]);
+
+const CODE_TOKEN_RE =
+    /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*|'[^'\n]*'|"(?:\\.|[^"\\])*"|`[^`\n]*`|\b\d[\d_]*(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+
+const tokenizeCode = (text) => {
+    const tokens = [];
+    CODE_TOKEN_RE.lastIndex = 0;
+    let match = CODE_TOKEN_RE.exec(text);
+    while (match) {
+        const token = match[0];
+        const first = token[0];
+        let cls = null;
+        if (first === '/' || first === '#') cls = 'comment';
+        else if (first === "'" || first === '"' || first === '`') cls = 'string';
+        else if (/^\d/.test(token)) cls = 'number';
+        else if (CODE_KEYWORDS.has(token)) cls = 'keyword';
+        else if (/^[A-Z]/.test(token)) cls = 'type';
+        if (cls) tokens.push({ from: match.index, to: match.index + token.length, cls });
+        match = CODE_TOKEN_RE.exec(text);
+    }
+    return tokens;
+};
+
+export const CodeHighlight = Extension.create({
+    name: 'codeHighlight',
+    addProseMirrorPlugins() {
+        return [
+            new Plugin({
+                key: new PluginKey('codeHighlight'),
+                props: {
+                    decorations(state) {
+                        const decorations = [];
+                        state.doc.descendants((node, pos) => {
+                            if (node.type.name !== 'codeBlock') return;
+                            const language = (node.attrs.language || '').toLowerCase();
+                            if (language === 'math' || language === 'latex' || language === 'mermaid') return;
+                            const text = node.textContent;
+                            if (!text || text.length > 8000) return;
+                            const start = pos + 1;
+                            for (const token of tokenizeCode(text)) {
+                                decorations.push(
+                                    Decoration.inline(start + token.from, start + token.to, {
+                                        class: `tok-${token.cls}`
+                                    })
+                                );
+                            }
+                        });
+                        return decorations.length > 0 ? DecorationSet.create(state.doc, decorations) : null;
+                    }
+                }
+            })
+        ];
     }
 });

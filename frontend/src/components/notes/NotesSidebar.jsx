@@ -1,10 +1,12 @@
 import {
     ChevronDown,
     ChevronRight,
+    Clock,
     FilePlus2,
     FileText,
     FolderClosed,
     Pencil,
+    Pin,
     Plus,
     Search,
     Star,
@@ -19,6 +21,8 @@ import { getTagColor, loadTagColors } from '../../utils/tagColors.js';
 const VIEWS = [
     { id: 'all', label: 'All notes', icon: FileText },
     { id: 'favorites', label: 'Favorites', icon: Star },
+    { id: 'pinned', label: 'Pinned', icon: Pin },
+    { id: 'recent', label: 'Recent (7 days)', icon: Clock },
     { id: 'trash', label: 'Trash', icon: Trash2 }
 ];
 
@@ -59,6 +63,8 @@ const NotesSidebar = ({
     onView,
     onFolder,
     onRenameFolder,
+    onRenameTag,
+    onAddFolderToNote,
     onTag,
     onOpen,
     onCreate,
@@ -76,6 +82,16 @@ const NotesSidebar = ({
         const next = renameValue.trim();
         setRenamingFolder(null);
         if (next && next !== oldName) onRenameFolder?.(oldName, next);
+    };
+
+    const [renamingTag, setRenamingTag] = useState(null);
+    const [renameTagValue, setRenameTagValue] = useState('');
+    const [dragOverFolder, setDragOverFolder] = useState(null);
+
+    const commitTagRename = (oldName) => {
+        const next = renameTagValue.trim().replace(/^#/, '');
+        setRenamingTag(null);
+        if (next && next !== oldName) onRenameTag?.(oldName, next);
     };
 
     const toggleSection = (id) => {
@@ -162,6 +178,9 @@ const NotesSidebar = ({
                                         if (id === 'trash') return meta.trashed;
                                         if (meta.trashed) return false;
                                         if (id === 'favorites') return meta.favorite;
+                                        if (id === 'pinned') return meta.pinned;
+                                        if (id === 'recent')
+                                            return Date.now() - (note.updatedAt || 0) <= 7 * 24 * 3600 * 1000;
                                         return true;
                                     }).length
                                 }
@@ -209,8 +228,19 @@ const NotesSidebar = ({
                                     <div key={entry.folder} className="nb-tree-row">
                                         <button
                                             type="button"
-                                            className={`nb-tree-item${folder === entry.folder ? ' active' : ''}`}
+                                            className={`nb-tree-item${folder === entry.folder ? ' active' : ''}${dragOverFolder === entry.folder ? ' drop-target' : ''}`}
                                             onClick={() => onFolder(entry.folder)}
+                                            onDragOver={(event) => {
+                                                event.preventDefault();
+                                                setDragOverFolder(entry.folder);
+                                            }}
+                                            onDragLeave={() => setDragOverFolder(null)}
+                                            onDrop={(event) => {
+                                                event.preventDefault();
+                                                setDragOverFolder(null);
+                                                const noteId = event.dataTransfer.getData('text/snowball-note-id');
+                                                if (noteId) onAddFolderToNote?.(noteId, entry.folder);
+                                            }}
                                         >
                                             <span className="nb-tree-label">
                                                 {dot && (
@@ -250,17 +280,54 @@ const NotesSidebar = ({
                             <p className="nb-side-empty">Type #tag inside a note to organise it.</p>
                         ) : (
                             <div className="nb-tag-cloud">
-                                {tags.map((entry) => (
-                                    <button
-                                        key={entry.tag}
-                                        type="button"
-                                        className={`nb-tag${tag === entry.tag ? ' active' : ''}`}
-                                        onClick={() => onTag(entry.tag)}
-                                    >
-                                        #{entry.tag}
-                                        <em>{entry.count}</em>
-                                    </button>
-                                ))}
+                                {tags.map((entry) => {
+                                    if (renamingTag === entry.tag) {
+                                        return (
+                                            <input
+                                                key={entry.tag}
+                                                className="nb-folder-rename-input"
+                                                value={renameTagValue}
+                                                onChange={(event) => setRenameTagValue(event.target.value)}
+                                                onFocus={(event) => event.currentTarget.select()}
+                                                onBlur={() => commitTagRename(entry.tag)}
+                                                onKeyDown={(event) => {
+                                                    if (event.key === 'Enter') {
+                                                        event.preventDefault();
+                                                        commitTagRename(entry.tag);
+                                                    } else if (event.key === 'Escape') {
+                                                        setRenamingTag(null);
+                                                    }
+                                                }}
+                                                autoFocus
+                                                aria-label="Tag name"
+                                            />
+                                        );
+                                    }
+                                    return (
+                                        <span key={entry.tag} className="nb-tree-row">
+                                            <button
+                                                type="button"
+                                                className={`nb-tag${tag === entry.tag ? ' active' : ''}`}
+                                                onClick={() => onTag(entry.tag)}
+                                            >
+                                                #{entry.tag}
+                                                <em>{entry.count}</em>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="nb-tree-rename"
+                                                onClick={() => {
+                                                    setRenamingTag(entry.tag);
+                                                    setRenameTagValue(entry.tag);
+                                                }}
+                                                title="Rename tag"
+                                                aria-label={`Rename tag ${entry.tag}`}
+                                            >
+                                                <Pencil size={11} />
+                                            </button>
+                                        </span>
+                                    );
+                                })}
                             </div>
                         ))}
                 </section>
@@ -291,12 +358,19 @@ const NotesSidebar = ({
                                     <div
                                         key={note.id}
                                         className={`nb-note-item${String(note.id) === String(activeId) ? ' active' : ''}`}
+                                        draggable
+                                        onDragStart={(event) => {
+                                            event.dataTransfer.setData('text/snowball-note-id', String(note.id));
+                                            event.dataTransfer.effectAllowed = 'copy';
+                                        }}
+                                        title="Drag onto a folder to add it"
                                     >
                                         <button type="button" className="nb-note-open" onClick={() => onOpen(note.id)}>
                                             <span className="nb-note-title">
                                                 {meta.kind === 'document' && (
                                                     <FileText size={12} className="nb-doc-icon" />
                                                 )}
+                                                {meta.pinned && <Pin size={12} className="nb-pin-icon" />}
                                                 {meta.favorite && <Star size={12} className="nb-star" />}
                                                 {getNoteTitle(note)}
                                             </span>

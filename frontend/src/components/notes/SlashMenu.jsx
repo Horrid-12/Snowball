@@ -4,6 +4,7 @@ import {
     Heading2,
     Heading3,
     Image as ImageIcon,
+    Info,
     Link as LinkIcon,
     List,
     ListChecks,
@@ -88,11 +89,16 @@ export const SLASH_COMMANDS = [
         hint: 'Rendered equation (LaTeX)',
         icon: Sigma,
         keywords: 'math latex equation katex formula',
-        run: (editor) => editor.chain().focus().insertContent({
-            type: 'codeBlock',
-            attrs: { language: 'math' },
-            content: [{ type: 'text', text: 'E = mc^2' }]
-        }).run()
+        run: (editor) =>
+            editor
+                .chain()
+                .focus()
+                .insertContent({
+                    type: 'codeBlock',
+                    attrs: { language: 'math' },
+                    content: [{ type: 'text', text: 'E = mc^2' }]
+                })
+                .run()
     },
     {
         id: 'inline-math',
@@ -100,10 +106,15 @@ export const SLASH_COMMANDS = [
         hint: 'Equation inside a sentence',
         icon: Superscript,
         keywords: 'math latex inline equation formula',
-        run: (editor) => editor.chain().focus().insertContent({
-            type: 'inlineMath',
-            attrs: { latex: 'x^2 + y^2 = z^2' }
-        }).run()
+        run: (editor) =>
+            editor
+                .chain()
+                .focus()
+                .insertContent({
+                    type: 'inlineMath',
+                    attrs: { latex: 'x^2 + y^2 = z^2' }
+                })
+                .run()
     },
     {
         id: 'diagram',
@@ -111,11 +122,38 @@ export const SLASH_COMMANDS = [
         hint: 'Mermaid flowchart',
         icon: Workflow,
         keywords: 'mermaid diagram flowchart graph chart',
-        run: (editor) => editor.chain().focus().insertContent({
-            type: 'codeBlock',
-            attrs: { language: 'mermaid' },
-            content: [{ type: 'text', text: 'graph TD\n    A[Start] --> B{Decision}\n    B -->|Yes| C[Done]\n    B -->|No| A' }]
-        }).run()
+        run: (editor) =>
+            editor
+                .chain()
+                .focus()
+                .insertContent({
+                    type: 'codeBlock',
+                    attrs: { language: 'mermaid' },
+                    content: [
+                        {
+                            type: 'text',
+                            text: 'graph TD\n    A[Start] --> B{Decision}\n    B -->|Yes| C[Done]\n    B -->|No| A'
+                        }
+                    ]
+                })
+                .run()
+    },
+    {
+        id: 'callout',
+        label: 'Callout',
+        hint: 'Highlighted note / tip / warning box',
+        icon: Info,
+        keywords: 'callout admonition alert note tip warning important',
+        run: (editor) =>
+            editor
+                .chain()
+                .focus()
+                .insertContent({
+                    type: 'callout',
+                    attrs: { calloutType: 'note' },
+                    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Callout text' }] }]
+                })
+                .run()
     },
     {
         id: 'table',

@@ -19,12 +19,14 @@ import {
     Bold,
     Check,
     Code,
+    Copy,
     Download,
     Expand,
     FileDown,
     FilePlus2,
     FileText,
     Highlighter,
+    History,
     Italic,
     Link as LinkIcon,
     List,
@@ -35,6 +37,7 @@ import {
     Minus,
     Network,
     PanelLeft,
+    Pin,
     Quote,
     Redo2,
     Search,
@@ -63,6 +66,7 @@ import {
     persistNote,
     reconcileCloudNotes
 } from '../../services/notesStorage.js';
+import { deleteVersionsForItem, listVersions, recordVersion } from '../../services/versionHistory.js';
 import { nativeConfirm } from '../../utils/confirm.js';
 import { stripHtmlTags } from '../../utils/htmlUtils.js';
 import { expandInlineMathHtml } from '../../utils/mathSyntax.js';
@@ -81,6 +85,8 @@ import {
     getTemplate,
     NOTE_TEMPLATES,
     parseNoteContent,
+    renameTagInBody,
+    renameTagInList,
     serializeNoteContent,
     sortNotes
 } from '../../utils/noteMeta.js';
@@ -92,7 +98,7 @@ import {
     verifyBiometricUnlock
 } from '../../utils/noteSecurity.js';
 import RunningTimerChip from '../RunningTimerChip.jsx';
-import { InlineMath, RichCodeBlock } from './codeBlockViews.jsx';
+import { Callout, CodeHighlight, InlineMath, RichCodeBlock } from './codeBlockViews.jsx';
 import NotesGraph from './NotesGraph.jsx';
 import NotesSidebar from './NotesSidebar.jsx';
 import SlashMenu from './SlashMenu.jsx';
@@ -183,6 +189,9 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     const [wordTargetId, setWordTargetId] = useState(null);
     const [newFormat, setNewFormat] = useState('note');
     const [templatesOpen, setTemplatesOpen] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const [historyVersions, setHistoryVersions] = useState([]);
+    const [previewVersionId, setPreviewVersionId] = useState(null);
     const [exportOpen, setExportOpen] = useState(false);
     const [importOpen, setImportOpen] = useState(false);
     const [findOpen, setFindOpen] = useState(false);
@@ -289,7 +298,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     async function buildStoredContent() {
         const id = activeIdRef.current;
         const record = notesRef.current.find((note) => String(note.id) === String(id));
-        if (!record || !editorRef.current) return null;
+        if (!record || !editorRef.current || editorRef.current.isDestroyed) return null;
 
         const parsed = parseNoteContent(record.content);
         let html;
@@ -351,6 +360,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
             notesRef.current = nextNotes;
             setNotes(nextNotes);
             setLastSaved(new Date());
+            recordVersion(id, nextTitle, content);
             if (editSeqRef.current === seqAtStart) {
                 dirtyRef.current = false;
                 setSaveState(result.status === 'saved' ? 'saved' : 'queued');
@@ -426,6 +436,94 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         }
         if (folder && compareText(folder) === compareText(oldName)) {
             setFolder(next);
+        }
+    }
+
+    async function renameTag(oldName, newName) {
+        const next = String(newName || '')
+            .trim()
+            .replace(/^#/, '');
+        if (!next || next === oldName) return;
+        await flushSave();
+        for (const note of [...notesRef.current]) {
+            const parsed = parseNoteContent(note.content);
+            const nextTags = renameTagInList(parsed.meta.tags, oldName, next);
+            const tagsChanged = nextTags.join('\n') !== parsed.meta.tags.join('\n');
+            const nextBody = parsed.locked ? parsed.body : renameTagInBody(parsed.body, oldName, next);
+            if (!tagsChanged && nextBody === parsed.body) continue;
+            const nextMeta = { ...parsed.meta, tags: nextTags };
+            const content = serializeNoteContent(nextMeta, parsed.locked ? parsed.lockedPayload : nextBody, {
+                locked: parsed.locked
+            });
+            const updatedAt = Date.now();
+            await persistNote({ ...note, content, updatedAt }, { isOnline: isOnlineRef.current }).catch(() => {});
+            const nextNotes = notesRef.current.map((entry) =>
+                String(entry.id) === String(note.id) ? { ...entry, content, updatedAt } : entry
+            );
+            notesRef.current = nextNotes;
+            setNotes(nextNotes);
+            if (String(activeIdRef.current) === String(note.id)) {
+                metaRef.current = nextMeta;
+                setMeta(nextMeta);
+                if (!parsed.locked && nextBody !== parsed.body && editorRef.current) {
+                    suppressedRef.current = true;
+                    editorRef.current
+                        .chain()
+                        .setContent(nextBody || '', { emitUpdate: false })
+                        .run();
+                    suppressedRef.current = false;
+                }
+            }
+        }
+        if (tag && compareText(tag) === compareText(oldName)) {
+            setTag(next);
+        }
+    }
+
+    async function addFolderToNote(noteId, folderName) {
+        const record = notesRef.current.find((note) => String(note.id) === String(noteId));
+        if (!record) return;
+        const meta = parseNoteContent(record.content).meta;
+        const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder];
+        if (folders.some((entry) => compareText(entry) === compareText(folderName))) return;
+        await applyRecordMeta(noteId, { folders: [...folders, folderName] });
+    }
+
+    async function duplicateActiveNote() {
+        if (!activeId) return;
+        await flushSave();
+        const source = notesRef.current.find((note) => String(note.id) === String(activeIdRef.current));
+        if (!source) return;
+        const parsed = parseNoteContent(source.content);
+        const timestamp = Date.now();
+        const id = `${timestamp}-${Math.random().toString(36).slice(2, 7)}`;
+        const nextMeta = { ...parsed.meta, trashed: false, archived: false, createdAt: timestamp };
+        const record = {
+            id,
+            title: `${source.title || 'Untitled'} copy`,
+            content: serializeNoteContent(nextMeta, parsed.locked ? parsed.lockedPayload : parsed.body, {
+                locked: parsed.locked
+            }),
+            updatedAt: timestamp,
+            syncedAt: null
+        };
+        await db.notes.put(record);
+        const nextNotes = [record, ...notesRef.current];
+        notesRef.current = nextNotes;
+        setNotes(nextNotes);
+        try {
+            const result = await persistNote(record, { isOnline: isOnlineRef.current });
+            notesRef.current = notesRef.current.map((note) =>
+                note.id === id ? { ...record, syncedAt: result.record.syncedAt } : note
+            );
+            setNotes(notesRef.current);
+        } catch {
+            // queued locally; still selectable
+        }
+        if (parsed.meta.kind === 'document') {
+            setWordTargetId(String(id));
+        } else {
+            setActiveId(id);
         }
     }
 
@@ -549,12 +647,54 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
             await flushSave();
         }
         await deleteNoteForever(id, { isOnline: isOnlineRef.current });
+        await deleteVersionsForItem(id);
         const nextNotes = notesRef.current.filter((note) => String(note.id) !== String(id));
         notesRef.current = nextNotes;
         setNotes(nextNotes);
         if (String(id) === String(activeIdRef.current)) {
             setActiveId(nextNotes[0]?.id || null);
         }
+    }
+
+    async function openHistory() {
+        if (!activeId) return;
+        setHistoryOpen(true);
+        setPreviewVersionId(null);
+        setHistoryVersions(await listVersions(activeId));
+    }
+
+    async function restoreVersion(version) {
+        const parsed = parseNoteContent(version.content);
+        if (parsed.locked) {
+            showNotice('Locked versions cannot be restored here yet.');
+            return;
+        }
+        if (
+            !(await nativeConfirm(
+                `Restore the version from ${new Date(version.createdAt).toLocaleString()}? The current version is saved first.`
+            ))
+        ) {
+            return;
+        }
+        await flushSave();
+        if (version.title) {
+            titleRef.current = version.title;
+            setTitle(version.title);
+        }
+        metaRef.current = parsed.meta;
+        setMeta(parsed.meta);
+        if (editorRef.current) {
+            suppressedRef.current = true;
+            editorRef.current
+                .chain()
+                .setContent(parsed.body || '', { emitUpdate: false })
+                .run();
+            suppressedRef.current = false;
+        }
+        markDirty();
+        scheduleSave();
+        setHistoryOpen(false);
+        showNotice('Version restored.');
     }
 
     async function toggleFavorite() {
@@ -701,6 +841,8 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
             StarterKit.configure({ link: false, underline: false, codeBlock: false }),
             RichCodeBlock,
             InlineMath,
+            Callout,
+            CodeHighlight,
             Markdown.configure({ html: true, transformPastedText: true, transformCopiedText: true }),
             Image.configure({ inline: false, allowBase64: true }),
             Underline,
@@ -752,6 +894,9 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
 
     useEffect(() => {
         editorRef.current = editor;
+        return () => {
+            if (editorRef.current === editor) editorRef.current = null;
+        };
     }, [editor]);
 
     // The scroll lock itself lives in index.css (`html:has(.nb-overlay)`), so
@@ -760,13 +905,13 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     // Apply the active note to the editor only when the note (or unlock state)
     // changes, so autosave updates cannot overwrite in-progress edits.
     useEffect(() => {
-        if (!editor) return;
+        if (!editor || editor.isDestroyed) return;
         const record = notesRef.current.find((note) => String(note.id) === String(activeId));
         if (!record) {
             appliedIdRef.current = null;
             appliedUnlockedRef.current = null;
             suppressedRef.current = true;
-            editor.commands.clearContent(false);
+            editor.chain().clearContent(false).run();
             suppressedRef.current = false;
             return;
         }
@@ -778,9 +923,12 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
 
         if (idChanged || unlockedChanged) {
             suppressedRef.current = true;
-            editor.commands.setContent(parsed.locked ? unlocked : parsed.body || '', {
-                emitUpdate: false
-            });
+            editor
+                .chain()
+                .setContent(parsed.locked ? unlocked : parsed.body || '', {
+                    emitUpdate: false
+                })
+                .run();
             suppressedRef.current = false;
             appliedIdRef.current = String(activeId);
             appliedUnlockedRef.current = unlocked;
@@ -1106,7 +1254,10 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         }
 
         suppressedRef.current = true;
-        editorRef.current.commands.setContent(sourceRef.current || '', { emitUpdate: false });
+        editorRef.current
+            .chain()
+            .setContent(sourceRef.current || '', { emitUpdate: false })
+            .run();
         suppressedRef.current = false;
         const markdown = editorRef.current.storage.markdown.getMarkdown();
         sourceRef.current = markdown;
@@ -1388,6 +1539,10 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                     setGraphOpen(false);
                     return;
                 }
+                if (historyOpen) {
+                    setHistoryOpen(false);
+                    return;
+                }
                 if (templatesOpen) {
                     setTemplatesOpen(false);
                     return;
@@ -1422,8 +1577,8 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
 
     // -------------------------------------------------------------------- render
 
-    const words = editor?.storage.characterCount.words() ?? 0;
-    const characters = editor?.storage.characterCount.characters() ?? 0;
+    const words = editor && !editor.isDestroyed ? (editor.storage.characterCount.words() ?? 0) : 0;
+    const characters = editor && !editor.isDestroyed ? (editor.storage.characterCount.characters() ?? 0) : 0;
     const readingMinutes = Math.max(1, Math.round(words / 200));
     const isInTable = editor?.isActive('table') ?? false;
     const outline = useMemo(() => {
@@ -1588,6 +1743,16 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                             aria-label="Open knowledge graph"
                         >
                             <Network size={17} />
+                        </button>
+                        <button
+                            type="button"
+                            className="nb-icon-btn"
+                            disabled={!activeRecord}
+                            onClick={openHistory}
+                            title="Version history"
+                            aria-label="Open version history"
+                        >
+                            <History size={17} />
                         </button>
                         <button
                             type="button"
@@ -1778,6 +1943,8 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                             setView('folder');
                         }}
                         onRenameFolder={renameFolder}
+                        onRenameTag={renameTag}
+                        onAddFolderToNote={addFolderToNote}
                         onTag={(nextTag) => {
                             setTag(nextTag);
                             setFolder(null);
@@ -2264,6 +2431,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                                             </button>
                                         ))}
                                         <input
+                                            list="nb-tag-options"
                                             value={tagInput}
                                             onChange={(event) => setTagInput(event.target.value)}
                                             onKeyDown={(event) => {
@@ -2276,6 +2444,11 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                                             placeholder="Add tag"
                                             aria-label="Add tag"
                                         />
+                                        <datalist id="nb-tag-options">
+                                            {noteTags.map((entry) => (
+                                                <option key={entry.tag} value={entry.tag} />
+                                            ))}
+                                        </datalist>
                                     </div>
                                 </div>
 
@@ -2286,11 +2459,23 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                                     <button
                                         type="button"
                                         className="nb-secondary-btn"
+                                        onClick={() => updateActiveMeta({ pinned: !meta.pinned })}
+                                    >
+                                        <Pin size={14} /> {meta.pinned ? 'Pinned' : 'Pin'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="nb-secondary-btn"
                                         onClick={() =>
                                             meta.trashed ? updateActiveMeta({ trashed: false }) : trashActiveNote()
                                         }
                                     >
                                         <Trash2 size={14} /> {meta.trashed ? 'Restore' : 'Trash'}
+                                    </button>
+                                </div>
+                                <div className="nb-field-row">
+                                    <button type="button" className="nb-secondary-btn" onClick={duplicateActiveNote}>
+                                        <Copy size={14} /> Duplicate
                                     </button>
                                 </div>
 
@@ -2529,6 +2714,70 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 </div>
             )}
 
+            {historyOpen && (
+                <div className="nb-modal" role="dialog" aria-modal="true" aria-label="Version history">
+                    <div className="nb-modal-card">
+                        <header>
+                            <h3>Version history</h3>
+                            <button
+                                type="button"
+                                className="nb-icon-btn"
+                                onClick={() => setHistoryOpen(false)}
+                                aria-label="Close version history"
+                            >
+                                <X size={18} />
+                            </button>
+                        </header>
+                        {historyVersions.length === 0 ? (
+                            <p className="nb-side-empty">
+                                No saved versions yet. Versions are captured automatically while you edit (at most one
+                                every 5 minutes, kept on this device).
+                            </p>
+                        ) : (
+                            <div className="nb-version-list">
+                                {historyVersions.map((version) => {
+                                    const parsed = parseNoteContent(version.content);
+                                    const preview = previewVersionId === version.id;
+                                    return (
+                                        <div key={version.id} className="nb-version-row">
+                                            <button
+                                                type="button"
+                                                className="nb-version-main"
+                                                onClick={() => setPreviewVersionId(preview ? null : version.id)}
+                                            >
+                                                <strong>{new Date(version.createdAt).toLocaleString()}</strong>
+                                                <span>
+                                                    {(version.content.length / 1024).toFixed(1)} KB ·{' '}
+                                                    {version.title || ''}
+                                                </span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="nb-secondary-btn"
+                                                disabled={parsed.locked}
+                                                title={
+                                                    parsed.locked ? 'Locked versions cannot be restored here yet' : ''
+                                                }
+                                                onClick={() => restoreVersion(version)}
+                                            >
+                                                Restore
+                                            </button>
+                                            {preview && (
+                                                <div className="nb-version-preview">
+                                                    {parsed.locked
+                                                        ? 'Locked version — content is encrypted.'
+                                                        : stripHtmlTags(parsed.body).slice(0, 600) || 'Empty'}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
             {lockOpen && (
                 <div className="nb-modal" role="dialog" aria-modal="true" aria-label="Lock note">
                     <form
@@ -2750,6 +2999,23 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-prose code { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 4px; padding: 0.1rem 0.3rem; font-size: 0.86em; }
                 .nb-prose pre { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.8rem 1rem; overflow-x: auto; margin: 0.8rem 0; }
                 .nb-prose pre code { border: none; background: transparent; padding: 0; }
+                .nb-callout { border: 1px solid var(--border-color); border-left: 4px solid var(--accent-color); border-radius: 10px; background: color-mix(in srgb, var(--accent-color) 8%, var(--bg-secondary)); padding: 0.7rem 0.9rem; margin: 0.8rem 0; }
+                .nb-callout.tip { border-left-color: #22c55e; background: color-mix(in srgb, #22c55e 10%, var(--bg-secondary)); }
+                .nb-callout.warning { border-left-color: #f59e0b; background: color-mix(in srgb, #f59e0b 10%, var(--bg-secondary)); }
+                .nb-callout.success { border-left-color: #10b981; background: color-mix(in srgb, #10b981 10%, var(--bg-secondary)); }
+                .nb-callout.danger { border-left-color: var(--danger-color); background: color-mix(in srgb, var(--danger-color) 10%, var(--bg-secondary)); }
+                .nb-callout.selected { outline: 2px solid var(--accent-color); outline-offset: 1px; }
+                .nb-callout-head { display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; font-weight: 700; color: var(--text-primary); margin-bottom: 0.3rem; }
+                .nb-callout-body > *:last-child { margin-bottom: 0; }
+                .nb-callout-types { margin-left: auto; display: none; gap: 0.2rem; }
+                .nb-callout:hover .nb-callout-types, .nb-callout.selected .nb-callout-types { display: inline-flex; }
+                .nb-callout-types button { background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-secondary); border-radius: 999px; font-size: 0.62rem; font-weight: 700; padding: 0.12rem 0.45rem; cursor: pointer; }
+                .nb-callout-types button.active { color: var(--accent-color); border-color: var(--accent-color); }
+                .tok-keyword { color: #c792ea; }
+                .tok-string { color: #a5d6a7; }
+                .tok-comment { color: #7d8aa0; font-style: italic; }
+                .tok-number { color: #ffb86c; }
+                .tok-type { color: #82aaff; }
                 .nb-math-block, .nb-mermaid-block { position: relative; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.9rem 1rem; margin: 0.8rem 0; overflow-x: auto; }
                 .nb-math-block.selected, .nb-mermaid-block.selected { outline: 2px solid var(--accent-color); outline-offset: 1px; }
                 .nb-math-rendered { text-align: center; color: var(--text-primary); overflow-x: auto; }
@@ -2854,7 +3120,14 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-format-btn { display: inline-flex; align-items: center; gap: 0.4rem; flex: 1; justify-content: center; background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-secondary); border-radius: 9px; padding: 0.5rem 0.6rem; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
                 .nb-format-btn.active { background: color-mix(in srgb, var(--accent-color) 16%, var(--bg-card)); border-color: var(--accent-color); color: var(--accent-color); }
                 .nb-format-hint { margin: 0 0 0.7rem; font-size: 0.72rem; color: var(--text-secondary); }
+                .nb-version-list { display: flex; flex-direction: column; gap: 0.45rem; max-height: 55vh; overflow-y: auto; }
+                .nb-version-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.55rem 0.7rem; }
+                .nb-version-main { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 0.1rem; text-align: left; background: transparent; border: none; color: var(--text-primary); cursor: pointer; }
+                .nb-version-main span { font-size: 0.7rem; color: var(--text-secondary); }
+                .nb-version-preview { flex-basis: 100%; font-size: 0.75rem; color: var(--text-secondary); background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.55rem 0.7rem; white-space: pre-wrap; }
                 .nb-doc-icon { color: var(--accent-color); flex-shrink: 0; }
+                .nb-pin-icon { color: var(--accent-color); flex-shrink: 0; }
+                .nb-tree-item.drop-target { outline: 2px dashed var(--accent-color); outline-offset: -2px; background: color-mix(in srgb, var(--accent-color) 12%, transparent); }
                 .nb-template-grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; text-align: left; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.7rem; color: var(--text-secondary); cursor: pointer; }
                 .nb-template-grid button:hover { border-color: var(--accent-color); color: var(--text-primary); }
                 .nb-template-grid strong { font-size: 0.8rem; color: var(--text-primary); }
