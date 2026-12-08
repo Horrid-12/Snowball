@@ -4,13 +4,17 @@ import {
     Heading2,
     Heading3,
     Image as ImageIcon,
+    Info,
     Link as LinkIcon,
     List,
     ListChecks,
     ListOrdered,
     Minus,
     Quote,
-    Table as TableIcon
+    Sigma,
+    Superscript,
+    Table as TableIcon,
+    Workflow
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -80,6 +84,78 @@ export const SLASH_COMMANDS = [
         run: (editor) => editor.chain().focus().toggleCodeBlock().run()
     },
     {
+        id: 'math',
+        label: 'Math block',
+        hint: 'Rendered equation (LaTeX)',
+        icon: Sigma,
+        keywords: 'math latex equation katex formula',
+        run: (editor) =>
+            editor
+                .chain()
+                .focus()
+                .insertContent({
+                    type: 'codeBlock',
+                    attrs: { language: 'math' },
+                    content: [{ type: 'text', text: 'E = mc^2' }]
+                })
+                .run()
+    },
+    {
+        id: 'inline-math',
+        label: 'Inline math',
+        hint: 'Equation inside a sentence',
+        icon: Superscript,
+        keywords: 'math latex inline equation formula',
+        run: (editor) =>
+            editor
+                .chain()
+                .focus()
+                .insertContent({
+                    type: 'inlineMath',
+                    attrs: { latex: 'x^2 + y^2 = z^2' }
+                })
+                .run()
+    },
+    {
+        id: 'diagram',
+        label: 'Diagram',
+        hint: 'Mermaid flowchart',
+        icon: Workflow,
+        keywords: 'mermaid diagram flowchart graph chart',
+        run: (editor) =>
+            editor
+                .chain()
+                .focus()
+                .insertContent({
+                    type: 'codeBlock',
+                    attrs: { language: 'mermaid' },
+                    content: [
+                        {
+                            type: 'text',
+                            text: 'graph TD\n    A[Start] --> B{Decision}\n    B -->|Yes| C[Done]\n    B -->|No| A'
+                        }
+                    ]
+                })
+                .run()
+    },
+    {
+        id: 'callout',
+        label: 'Callout',
+        hint: 'Highlighted note / tip / warning box',
+        icon: Info,
+        keywords: 'callout admonition alert note tip warning important',
+        run: (editor) =>
+            editor
+                .chain()
+                .focus()
+                .insertContent({
+                    type: 'callout',
+                    attrs: { calloutType: 'note' },
+                    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Callout text' }] }]
+                })
+                .run()
+    },
+    {
         id: 'table',
         label: 'Table',
         hint: '3×3 table with header row',
@@ -117,6 +193,7 @@ const SlashMenu = ({ position, onSelect, onClose }) => {
     const [query, setQuery] = useState('');
     const [activeIndex, setActiveIndex] = useState(0);
     const listRef = useRef(null);
+    const itemRefs = useRef(new Map());
 
     const items = useMemo(() => {
         const needle = query.trim().toLocaleLowerCase();
@@ -127,6 +204,12 @@ const SlashMenu = ({ position, onSelect, onClose }) => {
     useEffect(() => {
         setActiveIndex(0);
     }, [query]);
+
+    // Arrow-key navigation moves the active item; scroll the list so the
+    // active row actually stays visible instead of marching off-screen.
+    useEffect(() => {
+        itemRefs.current.get(activeIndex)?.scrollIntoView({ block: 'nearest' });
+    }, [activeIndex, items.length]);
 
     useEffect(() => {
         const onPointerDown = (event) => {
@@ -182,6 +265,10 @@ const SlashMenu = ({ position, onSelect, onClose }) => {
                     return (
                         <button
                             key={item.id}
+                            ref={(element) => {
+                                if (element) itemRefs.current.set(index, element);
+                                else itemRefs.current.delete(index);
+                            }}
                             type="button"
                             role="option"
                             aria-selected={index === activeIndex}

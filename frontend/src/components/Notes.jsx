@@ -312,12 +312,12 @@ const Notes = () => {
                     borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none'
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <StickyNote size={16} style={{ color: 'var(--accent-color)' }} />
-                    {activeNoteLocked && <Lock size={14} style={{ color: 'var(--accent-color)' }} />}
-                    <h3 style={{ fontSize: '0.85rem', margin: 0, fontWeight: 'bold' }}>{activeNoteTitle}</h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1, minWidth: 0 }}>
+                    <StickyNote size={16} style={{ color: 'var(--accent-color)', flexShrink: 0 }} />
+                    {activeNoteLocked && <Lock size={14} style={{ color: 'var(--accent-color)', flexShrink: 0 }} />}
+                    <h3 style={{ fontSize: '0.85rem', margin: 0, fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={activeNoteTitle}>{activeNoteTitle}</h3>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
                     {saving ? (
                         <span style={{ fontSize: '0.65rem', color: 'var(--accent-color)', fontWeight: '500' }}>
                             Saving...

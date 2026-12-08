@@ -112,19 +112,20 @@ export default function ProductivitySetup({ state, update, tasks = [] }) {
                     <div className="onboarding-panel-title">
                         <Tags size={18} />
                         <div>
-                            <h3>Default task tags</h3>
+                            <h3>Default task subjects</h3>
                             <p>
-                                Choose which tags pre-fill new tasks. Existing tasks and their tags are never changed.
+                                Choose which subjects pre-fill new tasks. Existing tasks and their subjects are never
+                                changed.
                             </p>
                         </div>
                     </div>
                     <p className="onboarding-hint">
-                        Includes your Workspace tag list and tags already used on your tasks. Selecting a tag also adds
-                        it to that list (timer subject + colour).
+                        Includes your Workspace subject list and subjects already used on your tasks. Selecting a
+                        subject also adds it to that list (timer subject + colour).
                     </p>
                     {tagCandidates.length > 0 ? (
-                        <fieldset className="onboarding-chip-list" aria-label="Default task tags">
-                            <legend className="onboarding-field-label">Default task tags</legend>
+                        <fieldset className="onboarding-chip-list" aria-label="Default task subjects">
+                            <legend className="onboarding-field-label">Default task subjects</legend>
                             {tagCandidates.map((tag) => {
                                 const selected = selectedTags.some(
                                     (value) => value.toLowerCase() === tag.toLowerCase()
@@ -159,13 +160,13 @@ export default function ProductivitySetup({ state, update, tasks = [] }) {
                         </fieldset>
                     ) : (
                         <p className="onboarding-empty-copy">
-                            No tags yet. Add some in the Workspace phase, or create a task with tags first.
+                            No subjects yet. Add some in the Workspace phase, or create a task with subjects first.
                         </p>
                     )}
                     <p className="onboarding-hint">
                         {selectedTags.length > 0
-                            ? `Pre-fill tags: ${selectedTags.join(', ')}.`
-                            : 'No tags yet, so no pre-fill tag is set.'}{' '}
+                            ? `Pre-fill subjects: ${selectedTags.join(', ')}.`
+                            : 'No subjects yet, so no pre-fill subject is set.'}{' '}
                         Default task view is set in the Workspace phase and uses the task board's existing sort control.
                     </p>
                 </section>

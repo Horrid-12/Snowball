@@ -518,10 +518,17 @@ body {
 /* Hide the outer document scrollbar and block background scrolling whenever any
    fullscreen view or modal overlay is open, preventing double scrollbars and
    accidental background scroll chaining. */
-html:has(.expanded-notes-overlay, .settings-overlay, .auth-screen, .modal-scroll-lock),
-html:has(.expanded-notes-overlay, .settings-overlay, .auth-screen, .modal-scroll-lock) body {
+html:has(.expanded-notes-overlay, .nb-overlay, .wd-overlay, .settings-overlay, .auth-screen, .modal-scroll-lock),
+html:has(.expanded-notes-overlay, .nb-overlay, .wd-overlay, .settings-overlay, .auth-screen, .modal-scroll-lock) body {
     overflow: hidden !important;
     overscroll-behavior: none !important;
+}
+
+.nb-overlay,
+.wd-overlay,
+.nb-overlay *,
+.wd-overlay * {
+    overscroll-behavior: contain;
 }
 
 .expanded-notes-content,

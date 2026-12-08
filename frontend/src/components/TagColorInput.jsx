@@ -30,7 +30,9 @@ const TagColorInput = ({ value, onChange, style = {}, disabled = false }) => {
             maxLength={7}
             value={draft}
             disabled={isDisabled}
-            title={followingTheme ? 'Tag colors follow the theme. Turn off "Follow theme" to edit them.' : undefined}
+            title={
+                followingTheme ? 'Subject colors follow the theme. Turn off "Follow theme" to edit them.' : undefined
+            }
             onChange={(event) => {
                 if (isDisabled) return;
                 const nextValue = event.target.value.trim();

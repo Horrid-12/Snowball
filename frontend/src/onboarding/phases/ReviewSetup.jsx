@@ -47,7 +47,7 @@ export default function ReviewSetup({ state, update, errors, onEdit, onLaunch, l
                     items={[
                         { label: 'Modules', value: summary.modules.join(', ') || 'None' },
                         { label: 'Task view', value: summary.taskSort === 'manual' ? 'Manual order' : 'Day-wise' },
-                        { label: 'Tags', value: summary.tags.join(', ') || 'None' }
+                        { label: 'Subjects', value: summary.tags.join(', ') || 'None' }
                     ]}
                 />
                 <SetupSummary

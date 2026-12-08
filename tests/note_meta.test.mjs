@@ -8,13 +8,14 @@ import {
     extractTags,
     extractWikilinks,
     filterNotes,
+    getAllNoteFolders,
     getAllNoteTags,
     getBacklinkSources,
-    getDailyNoteKey,
-    getDailyNoteTitle,
     getLinkedTitles,
     NOTE_TEMPLATES,
     parseNoteContent,
+    renameTagInBody,
+    renameTagInList,
     serializeNoteContent,
     sortNotes
 } from '../frontend/src/utils/noteMeta.js';
@@ -72,6 +73,89 @@ test('wikilinks support aliases, sections, and spacing', () => {
 test('hashtags ignore URL fragments and deduplicate', () => {
     const tags = extractTags('<p>#cs and #cs/review, see https://example.com/page#section and #os</p>');
     assert.deepEqual(tags, ['cs', 'cs/review', 'os']);
+});
+
+test('hashtag extraction ignores pasted hex colors and bare numbers', () => {
+    const tags = extractTags('<p>#cs #000000 #0a0a0c #272 #3 (#ffffff) #0048E0/ #daily #a1b2c3 #abc</p>');
+    assert.deepEqual(tags, ['cs', 'daily', 'abc']);
+});
+
+test('tag rename rewrites lists (incl. nested + merge dedupe) and body hashtags', () => {
+    assert.deepEqual(renameTagInList(['cs', 'cs/review', 'os'], 'cs', 'comp-sci'), ['comp-sci', 'comp-sci/review', 'os']);
+    assert.deepEqual(renameTagInList(['cs', 'comp-sci'], 'cs', 'comp-sci'), ['comp-sci']);
+    assert.equal(
+        renameTagInBody('<p>#cs and #cs/review and #cstream</p>', 'cs', 'comp-sci'),
+        '<p>#comp-sci and #comp-sci/review and #cstream</p>'
+    );
+});
+
+test('pinned and recent views filter by meta and updatedAt', () => {
+    const now = Date.now();
+    const notes = [
+        note('a', serializeNoteContent({ pinned: true }, '<p>A</p>'), 'A', now),
+        note('b', serializeNoteContent({}, '<p>B</p>'), 'B', now - 8 * 24 * 3600 * 1000),
+        note('c', serializeNoteContent({}, '<p>C</p>'), 'C', now)
+    ];
+    assert.deepEqual(
+        filterNotes(notes, { view: 'pinned' }).map((entry) => entry.id),
+        ['a']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { view: 'recent' }).map((entry) => entry.id).sort(),
+        ['a', 'c']
+    );
+});
+
+test('kind and page settings round-trip; legacy notes are notes', () => {
+    const doc = parseNoteContent(
+        serializeNoteContent({ kind: 'document', page: 'letter', orientation: 'landscape', margin: 'wide' }, '<p>Doc</p>')
+    );
+    assert.equal(doc.meta.kind, 'document');
+    assert.equal(doc.meta.page, 'letter');
+    assert.equal(doc.meta.orientation, 'landscape');
+    assert.equal(doc.meta.margin, 'wide');
+
+    const legacy = parseNoteContent('<p>Old note</p>');
+    assert.equal(legacy.meta.kind, 'note');
+    assert.equal(legacy.meta.page, 'a4');
+
+    const bogus = parseNoteContent(serializeNoteContent({ kind: 'spreadsheet', page: 'tabloid' }, '<p>x</p>'));
+    assert.equal(bogus.meta.kind, 'note');
+    assert.equal(bogus.meta.page, 'a4');
+});
+
+test('notes can belong to multiple folders; legacy folder derives folders', () => {
+    const multi = serializeNoteContent({ folders: ['CS', 'Math'], folder: 'CS' }, '<p>Both</p>');
+    const parsed = parseNoteContent(multi);
+    assert.deepEqual(parsed.meta.folders, ['CS', 'Math']);
+    assert.equal(parsed.meta.folder, 'CS');
+
+    const legacy = parseNoteContent(serializeNoteContent({ folder: 'Lectures' }, '<p>Old</p>'));
+    assert.deepEqual(legacy.meta.folders, ['Lectures']);
+
+    // Renaming the primary folder must not resurrect the old name via the
+    // legacy `folder` mirror.
+    const renamed = parseNoteContent(serializeNoteContent({ folders: ['New'], folder: 'Old' }, '<p>R</p>'));
+    assert.deepEqual(renamed.meta.folders, ['New']);
+    assert.equal(renamed.meta.folder, 'New');
+
+    const notes = [
+        note('a', multi, 'A'),
+        note('b', serializeNoteContent({ folder: 'Math', trashed: true }, '<p>Trash</p>'), 'B'),
+        note('c', serializeNoteContent({ folder: 'Math' }, '<p>Math only</p>'), 'C')
+    ];
+    assert.deepEqual(getAllNoteFolders(notes), [
+        { folder: 'CS', count: 1 },
+        { folder: 'Math', count: 2 }
+    ]);
+    assert.deepEqual(
+        filterNotes(notes, { view: 'folder', folder: 'CS' }).map((entry) => entry.id),
+        ['a']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { view: 'folder', folder: 'Math' }).map((entry) => entry.id),
+        ['a', 'c']
+    );
 });
 
 test('backlinks find the source note and its context', () => {
@@ -168,12 +252,6 @@ test('sorting is stable for updated, created, and title', () => {
         sortNotes(notes, 'title').map((entry) => entry.id),
         ['b', 'a']
     );
-});
-
-test('daily note keys and titles use local calendar dates', () => {
-    const date = new Date(2026, 0, 5);
-    assert.equal(getDailyNoteKey(date), '2026-01-05');
-    assert.equal(getDailyNoteTitle(date), 'Daily 2026-01-05');
 });
 
 test('every template has a unique id and real body', () => {

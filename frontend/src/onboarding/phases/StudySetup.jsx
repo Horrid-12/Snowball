@@ -23,7 +23,7 @@ export default function StudySetup({ state, update }) {
             phase={{ id: 'study', shortTitle: 'Study', title: 'Study setup', description: '' }}
             eyebrow="Phase 3 · Recommended"
             title="Set your default study session"
-            description="Snowball's Deep Work Timer is a session tracker, not a fake Pomodoro screen. This sets the target that the timer starts with; subjects come from your tag list."
+            description="Snowball's Deep Work Timer is a session tracker, not a fake Pomodoro screen. This sets the target that the timer starts with; subjects come from your subject list."
         >
             <div className="onboarding-grid two">
                 <section className="onboarding-panel">
@@ -68,7 +68,7 @@ export default function StudySetup({ state, update }) {
                         <Tags size={18} />
                         <div>
                             <h3>Study subjects</h3>
-                            <p>Subjects come from the unified tag list in the Workspace phase.</p>
+                            <p>Subjects come from the unified subject list in the Workspace phase.</p>
                         </div>
                     </div>
                     {state.study.subjects.length > 0 ? (
@@ -96,13 +96,12 @@ export default function StudySetup({ state, update }) {
                                 })}
                             </div>
                             <p className="onboarding-hint">
-                                These appear in the timer's subject picker, alongside tags from your tasks.
+                                These appear in the timer's subject picker, alongside subjects from your tasks.
                             </p>
                         </>
                     ) : (
                         <p className="onboarding-hint">
-                            No tags yet. Add subjects as tags in the Workspace phase, or create them later from the
-                            timer.
+                            No subjects yet. Add subjects in the Workspace phase, or create them later from the timer.
                         </p>
                     )}
                     <p className="onboarding-hint">

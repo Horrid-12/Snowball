@@ -8,11 +8,16 @@ const NOTE_META_RE = /^<!--snowball-meta:([\s\S]*?)-->\s*/;
 const LOCKED_PREFIX = '__SNOWBALL_LOCKED_NOTE_V1__';
 
 export const DEFAULT_FOLDER = 'Inbox';
-export const DAILY_FOLDER = 'Daily';
-
 export const DEFAULT_NOTE_META = {
+    kind: 'note',
+    page: 'a4',
+    orientation: 'portrait',
+    margin: 'normal',
+    archived: false,
     folder: DEFAULT_FOLDER,
+    folders: [],
     tags: [],
+    pinned: false,
     favorite: false,
     trashed: false,
     daily: null,
@@ -45,9 +50,28 @@ const escapeForComment = (value) => String(value).replace(/-->/g, '--\u200b>');
 
 export const sanitizeMeta = (meta = {}) => {
     const merged = { ...DEFAULT_NOTE_META, ...(meta && typeof meta === 'object' ? meta : {}) };
+    // Multi-folder: `folders` is the source of truth when present. Legacy
+    // payloads have no `folders` key (or an empty one from defaults), so those
+    // derive from the single `folder`. `folder` mirrors folders[0] in the
+    // output so older builds/search still see a sensible primary folder.
+    // (Appending `folder` unconditionally would resurrect a renamed primary
+    // folder as a second membership.)
+    const hasFolders = Array.isArray(merged.folders) && merged.folders.length > 0;
+    const folders = uniqueStrings(hasFolders ? merged.folders : [merged.folder], {
+        limit: 20,
+        maxLength: 120
+    }).map(escapeForComment);
+    const finalFolders = folders.length > 0 ? folders : [DEFAULT_FOLDER];
     return {
-        folder: escapeForComment(merged.folder || DEFAULT_FOLDER).slice(0, 120),
+        kind: merged.kind === 'document' ? 'document' : 'note',
+        page: ['a4', 'letter'].includes(merged.page) ? merged.page : 'a4',
+        orientation: merged.orientation === 'landscape' ? 'landscape' : 'portrait',
+        margin: ['narrow', 'normal', 'wide'].includes(merged.margin) ? merged.margin : 'normal',
+        archived: Boolean(merged.archived),
+        folder: finalFolders[0],
+        folders: finalFolders,
         tags: uniqueStrings(merged.tags, { limit: 30, maxLength: 60 }).map(escapeForComment),
+        pinned: Boolean(merged.pinned),
         favorite: Boolean(merged.favorite),
         trashed: Boolean(merged.trashed),
         daily: merged.daily ? escapeForComment(merged.daily).slice(0, 40) : null,
@@ -146,6 +170,16 @@ export const extractTags = (content) => {
     TAG_RE.lastIndex = 0;
     for (let match = TAG_RE.exec(text); match; match = TAG_RE.exec(text)) {
         const tag = match[2];
+        // Pasted CSS/HTML makes hex colors (#0a0a0c, #ffffff) and bare numbers
+        // (#272) look like hashtags; neither is a usable tag. Short all-letter
+        // tokens (#abc, #cafe) stay valid tags; 6/8-char hex is always a color.
+        const core = tag.replace(/\/+$/, '');
+        if (/^\d+$/.test(core)) continue;
+        if (
+            /^[0-9a-fA-F]+$/.test(core) &&
+            ([6, 8].includes(core.length) || ([3, 4].includes(core.length) && /\d/.test(core)))
+        )
+            continue;
         const key = tag.toLocaleLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
@@ -155,6 +189,30 @@ export const extractTags = (content) => {
 };
 
 export const getNoteMeta = (note) => parseNoteContent(note?.content).meta;
+
+/**
+ * Rename a tag (and its nested children) in a tag list, deduping merges:
+ * `old` → `next`, `old/sub` → `next/sub`.
+ */
+export const renameTagInList = (tags, oldName, newName) => {
+    const oldKey = compareText(oldName);
+    const renamed = (Array.isArray(tags) ? tags : []).map((tag) => {
+        const key = compareText(tag);
+        if (key === oldKey) return newName;
+        if (key.startsWith(`${oldKey}/`)) return `${newName}${String(tag).trim().slice(String(oldName).trim().length)}`;
+        return tag;
+    });
+    return uniqueStrings(renamed, { limit: 30, maxLength: 60 });
+};
+
+/**
+ * Rewrite `#old` hashtags in body HTML/text to `#new`, including nested
+ * `#old/sub` → `#new/sub`. Longer tags merely starting with `old` are kept.
+ */
+export const renameTagInBody = (body, oldName, newName) => {
+    const escaped = String(oldName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return String(body || '').replace(new RegExp(`#${escaped}(?![\\w-])`, 'g'), `#${newName}`);
+};
 
 export const getAllNoteTags = (notes) => {
     const counts = new Map();
@@ -174,8 +232,12 @@ export const getAllNoteTags = (notes) => {
 export const getAllNoteFolders = (notes) => {
     const counts = new Map();
     (notes || []).forEach((note) => {
-        const folder = parseNoteContent(note?.content).meta.folder || DEFAULT_FOLDER;
-        counts.set(folder, (counts.get(folder) || 0) + 1);
+        const meta = parseNoteContent(note?.content).meta;
+        if (meta.trashed) return;
+        const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder || DEFAULT_FOLDER];
+        folders.forEach((folder) => {
+            counts.set(folder, (counts.get(folder) || 0) + 1);
+        });
     });
     return [...counts.entries()]
         .map(([folder, count]) => ({ folder, count }))
@@ -298,8 +360,12 @@ export const filterNotes = (notes, { view = 'all', folder = null, tag = null, se
         }
 
         if (view === 'favorites' && !meta.favorite) return false;
-        if (view === 'daily' && !meta.daily) return false;
-        if (view === 'folder' && (meta.folder || DEFAULT_FOLDER) !== folder) return false;
+        if (view === 'pinned' && !meta.pinned) return false;
+        if (view === 'recent' && Date.now() - (note.updatedAt || 0) > 7 * 24 * 3600 * 1000) return false;
+        if (view === 'folder' && folder) {
+            const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder || DEFAULT_FOLDER];
+            if (!folders.some((entry) => compareText(entry) === compareText(folder))) return false;
+        }
         if (view === 'tag' && tag) {
             const tags = locked ? meta.tags : [...meta.tags, ...extractTags(body)];
             if (!tags.some((entry) => compareText(entry) === compareText(tag))) return false;
@@ -309,6 +375,7 @@ export const filterNotes = (notes, { view = 'all', folder = null, tag = null, se
         const haystack = [
             getNoteTitle(note),
             meta.folder,
+            ...(meta.folders || []),
             ...meta.tags,
             locked ? '' : stripHtmlTags(body),
             locked ? '' : extractTags(body).join(' '),
@@ -345,13 +412,6 @@ export const getNoteExcerpt = (note, length = 120) => {
     const text = stripHtmlTags(body).replace(/\s+/g, ' ').trim();
     return text.length > length ? `${text.slice(0, length)}…` : text;
 };
-
-const pad = (value) => String(value).padStart(2, '0');
-
-export const getDailyNoteKey = (date = new Date()) =>
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-
-export const getDailyNoteTitle = (date = new Date()) => `Daily ${getDailyNoteKey(date)}`;
 
 export const NOTE_TEMPLATES = [
     {
@@ -411,18 +471,6 @@ export const NOTE_TEMPLATES = [
             '<h3>Scope</h3><p></p>',
             '<h3>Milestones</h3><ul><li></li></ul>',
             '<h3>Links</h3><ul><li></li></ul>'
-        ].join('')
-    },
-    {
-        id: 'daily',
-        label: 'Daily journal',
-        description: 'Today, priorities, notes, and reflection.',
-        folder: DAILY_FOLDER,
-        body: [
-            '<h2>Daily journal</h2>',
-            '<h3>Priorities</h3><ul data-type="taskList"><li data-type="taskItem" data-checked="false">Priority</li></ul>',
-            '<h3>Notes</h3><p></p>',
-            '<h3>Reflection</h3><p></p>'
         ].join('')
     },
     {

@@ -2426,7 +2426,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                     textAlign: 'center'
                                 }}
                             >
-                                Pick a task tag as your subject and start studying.
+                                Pick a subject and start studying.
                             </div>
                         )}
                     </div>

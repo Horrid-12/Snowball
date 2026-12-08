@@ -91,7 +91,7 @@ const parseStoredJson = (value, fallback = null) => {
 const SETTINGS_SECTIONS = [
     { id: 'general', title: 'General', description: 'Identity, daily reset, penalties, and reminders.' },
     { id: 'dashboard', title: 'Dashboard Cards', description: 'Show or hide cards on your dashboard.' },
-    { id: 'themes', title: 'Themes & Tags', description: 'Appearance, custom colors, tags, and backup.' },
+    { id: 'themes', title: 'Themes & Subjects', description: 'Appearance, custom colors, subjects, and backup.' },
     { id: 'security', title: 'Security & Login', description: 'Manage your password and connected sign-in providers.' },
     { id: 'technical', title: 'Technical', description: 'Build info, integrations, updates, and recovery.' }
 ];
@@ -1166,7 +1166,7 @@ const SettingsModal = ({
 
     const handleTagDelete = async (tagToDelete) => {
         const confirmed = await nativeConfirm(
-            `Are you sure you want to delete the tag "${tagToDelete}"? This will remove the tag from all tasks.`
+            `Are you sure you want to delete the subject "${tagToDelete}"? This will remove the subject from all tasks.`
         );
         if (!confirmed) return;
 
@@ -2511,7 +2511,7 @@ const SettingsModal = ({
                                         fontSize: '0.875rem'
                                     }}
                                 >
-                                    Tag Colors
+                                    Subject Colors
                                 </label>
                                 <p
                                     style={{
@@ -2520,7 +2520,7 @@ const SettingsModal = ({
                                         marginBottom: '1rem'
                                     }}
                                 >
-                                    Edit saved tag colors or add a tag color preset for future tasks.
+                                    Edit saved subject colors or add a subject color preset for future tasks.
                                 </p>
 
                                 <div
@@ -2553,15 +2553,15 @@ const SettingsModal = ({
                                                 marginTop: '0.15rem'
                                             }}
                                         >
-                                            Tag colors shift with the current accent. Saved custom colors are kept but
-                                            paused while this is on.
+                                            Subject colors shift with the current accent. Saved custom colors are kept
+                                            but paused while this is on.
                                         </div>
                                     </div>
                                     <button
                                         type="button"
                                         role="switch"
                                         aria-checked={tagsFollowTheme}
-                                        aria-label="Follow theme tag colors"
+                                        aria-label="Follow theme subject colors"
                                         onClick={handleToggleTagsFollowTheme}
                                         style={{
                                             width: '46px',
@@ -2598,7 +2598,7 @@ const SettingsModal = ({
                                         type="text"
                                         value={newTagName}
                                         onChange={(event) => setNewTagName(event.target.value)}
-                                        placeholder="Add tag name"
+                                        placeholder="Add subject name"
                                         style={{
                                             flex: 1,
                                             minWidth: 0,
@@ -2766,7 +2766,7 @@ const SettingsModal = ({
                                                                 display: 'flex',
                                                                 alignItems: 'center'
                                                             }}
-                                                            title="Rename Tag"
+                                                            title="Rename Subject"
                                                         >
                                                             <Edit2 size={16} />
                                                         </button>
@@ -2781,7 +2781,7 @@ const SettingsModal = ({
                                                                 display: 'flex',
                                                                 alignItems: 'center'
                                                             }}
-                                                            title="Delete Tag"
+                                                            title="Delete Subject"
                                                         >
                                                             <Trash2 size={16} />
                                                         </button>
@@ -2801,7 +2801,7 @@ const SettingsModal = ({
                                                 textAlign: 'center'
                                             }}
                                         >
-                                            No tags found yet.
+                                            No subjects found yet.
                                         </div>
                                     )}
                                 </div>
@@ -2855,7 +2855,7 @@ const SettingsModal = ({
                                         style={{ flex: 1, minWidth: '140px' }}
                                         onClick={handleExportThemesAndTags}
                                     >
-                                        Export theme &amp; tags
+                                        Export theme &amp; subjects
                                     </button>
                                     <button
                                         type="button"
@@ -2863,7 +2863,7 @@ const SettingsModal = ({
                                         style={{ flex: 1, minWidth: '140px' }}
                                         onClick={handleImportThemesAndTags}
                                     >
-                                        Import theme &amp; tags
+                                        Import theme &amp; subjects
                                     </button>
                                 </div>
                                 <p style={{ fontSize: '0.64rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>

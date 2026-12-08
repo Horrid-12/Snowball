@@ -591,10 +591,10 @@ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                         </div>
 
                         <div>
-                            <label style={{ display: 'block', marginBottom: '0.25rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Tags</label>
+                            <label style={{ display: 'block', marginBottom: '0.25rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Subjects</label>
                             <input
                                 type="text"
-                                placeholder="Tags (comma-separated, e.g. Work, Health)"
+                                placeholder="Subjects (comma-separated, e.g. Work, Health)"
                                 value={formData.tags}
                                 onChange={e => setFormData({ ...formData, tags: e.target.value })}
                                 style={{ width: '100%', boxSizing: 'border-box', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}
@@ -611,7 +611,7 @@ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                                     border: '1px solid var(--border-color)'
                                 }}>
                                     <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                                        Tag colors
+                                        Subject colors
                                     </div>
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                                         {parseTags(formData.tags).map((tag) => (
