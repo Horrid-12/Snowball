@@ -63,6 +63,7 @@ import {
     setCachedSpotifyStatus
 } from './utils/spotifyStatus.js';
 import { invalidateMonetTagPaletteCache } from './utils/tagColors.js';
+import { dispatchBackHandlers } from './utils/backNavigation.js';
 import {
     applyThemeTokens,
     DEFAULT_CUSTOM_COLORS,
@@ -1911,6 +1912,7 @@ function App() {
             return true;
         }
         if (showSettings) {
+            if (dispatchBackHandlers(100)) return true;
             setShowSettings(false);
             return true;
         }
@@ -1934,7 +1936,7 @@ function App() {
             setShowCalculator(false);
             return true;
         }
-        return false;
+        return dispatchBackHandlers();
     }, [showSettings, showHistory, showTaskComposer, showFriends, showCalendar, showCalculator]);
 
     const handleInAppBack = useCallback(() => {

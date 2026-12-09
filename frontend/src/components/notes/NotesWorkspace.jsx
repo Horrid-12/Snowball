@@ -69,6 +69,8 @@ import {
 } from '../../services/notesStorage.js';
 import { deleteVersionsForItem, listVersions, recordVersion } from '../../services/versionHistory.js';
 import { nativeConfirm } from '../../utils/confirm.js';
+import { registerBackHandler } from '../../utils/backNavigation.js';
+import { getNotesBackAction } from './notesBackAction.js';
 import { stripHtmlTags } from '../../utils/htmlUtils.js';
 import { expandInlineMathHtml } from '../../utils/mathSyntax.js';
 import {
@@ -218,6 +220,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     const [outlineOpen, setOutlineOpen] = useState(false);
 
     const notesRef = useRef([]);
+    const androidBackHandlerRef = useRef(null);
     const activeIdRef = useRef(null);
     const titleRef = useRef('Untitled');
     const metaRef = useRef(DEFAULT_NOTE_META);
@@ -1641,6 +1644,54 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         await flushSave();
         onClose?.();
     };
+
+    androidBackHandlerRef.current = () => {
+        const action = getNotesBackAction({
+            slash,
+            wikilink,
+            removeOpen,
+            lockOpen,
+            graphOpen,
+            previewVersionId,
+            historyOpen,
+            templatesOpen,
+            findOpen,
+            importOpen,
+            exportOpen,
+            settingsMenuOpen,
+            sidebarOpen,
+            outlineOpen
+        });
+
+        if (action === 'workspace') {
+            void closeWorkspace();
+            return true;
+        }
+
+        const closeAction = {
+            slash: () => setSlash(null),
+            wikilink: () => setWikilink(null),
+            remove: () => setRemoveOpen(false),
+            lock: () => setLockOpen(false),
+            graph: () => setGraphOpen(false),
+            preview: () => setPreviewVersionId(null),
+            history: () => setHistoryOpen(false),
+            templates: () => setTemplatesOpen(false),
+            find: () => setFindOpen(false),
+            import: () => setImportOpen(false),
+            export: () => setExportOpen(false),
+            settingsMenu: () => setSettingsMenuOpen(false),
+            sidebar: () => setSidebarOpen(false),
+            outline: () => setOutlineOpen(false)
+        }[action];
+
+        closeAction?.();
+        return true;
+    };
+
+    useEffect(() => {
+        return registerBackHandler(() => androidBackHandlerRef.current?.() === true, 10);
+    }, []);
 
     return (
         <div className="nb-overlay" role="dialog" aria-modal="true" aria-label="Snowball notes workspace">

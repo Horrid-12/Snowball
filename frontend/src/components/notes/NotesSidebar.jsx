@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildFolderTree, getNoteMeta, getNoteTitle } from '../../utils/noteMeta.js';
+import { registerBackHandler } from '../../utils/backNavigation.js';
+import { getNotesSidebarBackAction } from './notesBackAction.js';
 import { getTagColor, loadTagColors } from '../../utils/tagColors.js';
 import { getVirtualRows } from '../../utils/virtualRows.js';
 
@@ -78,6 +80,7 @@ const NotesSidebar = ({
     const [renameTagValue, setRenameTagValue] = useState('');
     const [visibleRange, setVisibleRange] = useState({ start: 0, end: 40 });
     const noteListRef = useRef(null);
+    const backHandlerRef = useRef(null);
     const frameRef = useRef(null);
     const pendingFocusRef = useRef(null);
 
@@ -224,6 +227,18 @@ const NotesSidebar = ({
         setRenamingTag(null);
         if (next && next !== oldName) onRenameTag?.(oldName, next);
     };
+
+    backHandlerRef.current = () => {
+        const action = getNotesSidebarBackAction({ renamingTag, renamingFolder });
+        if (!action) return false;
+        if (action === 'tag') setRenamingTag(null);
+        else setRenamingFolder(null);
+        return true;
+    };
+
+    useEffect(() => {
+        return registerBackHandler(() => backHandlerRef.current?.() === true, 30);
+    }, []);
 
     const toggleSection = (id) => {
         setCollapsed((prev) => {

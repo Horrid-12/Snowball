@@ -31,6 +31,7 @@ import { discordPresenceService } from '../services/DiscordPresenceService.js';
 import { notificationService } from '../services/NotificationService.js';
 import { apiFetch } from '../utils/apiClient.js';
 import { islandActivityService } from '../services/IslandActivityService.js';
+import { registerBackHandler } from '../utils/backNavigation.js';
 import { nativeConfirm } from '../utils/confirm.js';
 import { DASHBOARD_CARD_CONFIG, getStoredCardPreferences, saveCardPreferences } from '../utils/dashboardCards.js';
 import { PROFILE_ICON_PRESETS, ProfileIcon } from '../utils/profileIcons.jsx';
@@ -285,6 +286,7 @@ const SettingsModal = ({
     const [spotifyCredentialsMessage, setSpotifyCredentialsMessage] = useState('');
     const [spotifyCredentialsTableMissing, setSpotifyCredentialsTableMissing] = useState(false);
     const [activeSettingsSection, setActiveSettingsSection] = useState('general');
+    const androidBackHandlerRef = useRef(null);
     const [authMethods, setAuthMethods] = useState({ passwordEnabled: true, identities: [] });
     const [authBusy, setAuthBusy] = useState('');
     const [authMessage, setAuthMessage] = useState('');
@@ -789,6 +791,16 @@ const SettingsModal = ({
         await handleSave();
         onClose();
     };
+
+    androidBackHandlerRef.current = () => {
+        void handleClose();
+        return true;
+    };
+
+    useEffect(() => {
+        if (!isNativeAndroidRuntime) return undefined;
+        return registerBackHandler(() => androidBackHandlerRef.current?.() === true, 100);
+    }, []);
 
     const handleNotificationToggle = async (enabled) => {
         let nextEnabled = enabled;
