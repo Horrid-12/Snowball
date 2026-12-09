@@ -14,9 +14,10 @@ import {
     Trash2,
     X
 } from 'lucide-react';
-import { useState } from 'react';
-import { buildFolderTree, getNoteExcerpt, getNoteMeta, getNoteTitle, getSearchSnippet } from '../../utils/noteMeta.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { buildFolderTree, getNoteMeta, getNoteTitle } from '../../utils/noteMeta.js';
 import { getTagColor, loadTagColors } from '../../utils/tagColors.js';
+import { getVirtualRows } from '../../utils/virtualRows.js';
 
 const VIEWS = [
     { id: 'all', label: 'All notes', icon: FileText },
@@ -25,16 +26,6 @@ const VIEWS = [
     { id: 'recent', label: 'Recent (7 days)', icon: Clock },
     { id: 'trash', label: 'Trash', icon: Trash2 }
 ];
-
-const formatDate = (value) => {
-    if (!value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    const today = new Date();
-    const sameDay = date.toDateString() === today.toDateString();
-    if (sameDay) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
-};
 
 const COLLAPSED_KEY = 'snowball_notes_collapsed_sections';
 
@@ -64,7 +55,6 @@ const NotesSidebar = ({
     onFolder,
     onRenameFolder,
     onRenameTag,
-    onAddFolderToNote,
     onTag,
     onOpen,
     onCreate,
@@ -86,7 +76,148 @@ const NotesSidebar = ({
 
     const [renamingTag, setRenamingTag] = useState(null);
     const [renameTagValue, setRenameTagValue] = useState('');
-    const [dragOverFolder, setDragOverFolder] = useState(null);
+    const [visibleRange, setVisibleRange] = useState({ start: 0, end: 40 });
+    const noteListRef = useRef(null);
+    const frameRef = useRef(null);
+    const pendingFocusRef = useRef(null);
+
+    const noteRows = useMemo(
+        () => filtered.map((note) => ({ note, meta: getNoteMeta(note), title: getNoteTitle(note) })),
+        [filtered]
+    );
+    const viewCounts = useMemo(() => {
+        const counts = { all: 0, favorites: 0, pinned: 0, recent: 0, trash: 0 };
+        const recentCutoff = Date.now() - 7 * 24 * 3600 * 1000;
+        for (const note of notes) {
+            const meta = getNoteMeta(note);
+            if (meta.trashed) {
+                counts.trash++;
+                continue;
+            }
+            counts.all++;
+            if (meta.favorite) counts.favorites++;
+            if (meta.pinned) counts.pinned++;
+            if ((note.updatedAt || 0) >= recentCutoff) counts.recent++;
+        }
+        return counts;
+    }, [notes]);
+
+    const virtualized = view !== 'trash' && noteRows.length > 40;
+    const range = virtualized
+        ? {
+              start: Math.min(visibleRange.start, noteRows.length),
+              end: Math.min(Math.max(visibleRange.start, visibleRange.end), noteRows.length),
+              offsetTop: Math.min(visibleRange.start, noteRows.length) * 36,
+              offsetBottom: Math.max(0, noteRows.length - Math.min(visibleRange.end, noteRows.length)) * 36
+          }
+        : { start: 0, end: noteRows.length, offsetTop: 0, offsetBottom: 0 };
+
+    const updateVisibleRange = useCallback(() => {
+        const list = noteListRef.current;
+        if (!list || view === 'trash' || noteRows.length <= 40) return;
+        const next = getVirtualRows({
+            scrollOffset: list.scrollTop,
+            viewportSize: list.clientHeight,
+            itemCount: noteRows.length,
+            itemSize: 36,
+            overscan: 8
+        });
+        setVisibleRange((current) => (current.start === next.start && current.end === next.end ? current : next));
+    }, [noteRows.length, view]);
+
+    const queueRangeUpdate = useCallback(() => {
+        if (frameRef.current !== null) return;
+        frameRef.current = requestAnimationFrame(() => {
+            frameRef.current = null;
+            updateVisibleRange();
+        });
+    }, [updateVisibleRange]);
+
+    useEffect(() => {
+        const list = noteListRef.current;
+        if (!list) return;
+        let lastTouchY = null;
+
+        const handleTouchStart = (event) => {
+            lastTouchY = event.touches.length === 1 ? event.touches[0].clientY : null;
+        };
+        const handleTouchMove = (event) => {
+            if (event.touches.length !== 1 || lastTouchY === null) return;
+            const y = event.touches[0].clientY;
+            const delta = lastTouchY - y;
+            lastTouchY = y;
+            if (Math.abs(delta) < 1 || list.scrollHeight <= list.clientHeight) return;
+
+            event.preventDefault();
+            list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, list.scrollTop + delta));
+        };
+        const resetTouch = () => {
+            lastTouchY = null;
+        };
+
+        list.addEventListener('touchstart', handleTouchStart, { passive: true });
+        list.addEventListener('touchmove', handleTouchMove, { passive: false });
+        list.addEventListener('touchend', resetTouch, { passive: true });
+        list.addEventListener('touchcancel', resetTouch, { passive: true });
+
+        const handleWheel = (event) => {
+            if (event.ctrlKey || event.metaKey || event.deltaY === 0) return;
+            const maxScroll = list.scrollHeight - list.clientHeight;
+            if (maxScroll <= 0) return;
+
+            const lineHeight = Number.parseFloat(getComputedStyle(list).lineHeight) || 16;
+            const multiplier = event.deltaMode === 1 ? lineHeight : event.deltaMode === 2 ? list.clientHeight : 1;
+            const nextScrollTop = Math.max(0, Math.min(maxScroll, list.scrollTop + event.deltaY * multiplier));
+            event.preventDefault();
+            list.scrollTop = nextScrollTop;
+        };
+
+        list.addEventListener('wheel', handleWheel, { passive: false });
+        return () => {
+            list.removeEventListener('touchstart', handleTouchStart);
+            list.removeEventListener('touchmove', handleTouchMove);
+            list.removeEventListener('touchend', resetTouch);
+            list.removeEventListener('touchcancel', resetTouch);
+            list.removeEventListener('wheel', handleWheel);
+        };
+    }, [noteRows.length, view]);
+
+    useEffect(() => {
+        if (!virtualized) return;
+        updateVisibleRange();
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(queueRangeUpdate);
+        if (noteListRef.current) observer?.observe(noteListRef.current);
+        return () => {
+            observer?.disconnect();
+            if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+        };
+    }, [collapsed, queueRangeUpdate, updateVisibleRange, virtualized]);
+
+    useEffect(() => {
+        const index = pendingFocusRef.current;
+        if (index === null) return;
+        pendingFocusRef.current = null;
+        document.getElementById(`nb-note-row-${index}`)?.focus();
+    }, [visibleRange]);
+
+    const handleNoteTab = (event, index) => {
+        if (event.key !== 'Tab' || !virtualized) return;
+        const nextIndex = index + (event.shiftKey ? -1 : 1);
+        const crossesWindow = event.shiftKey ? nextIndex < range.start : nextIndex >= range.end;
+        if (!crossesWindow || nextIndex < 0 || nextIndex >= noteRows.length) return;
+
+        event.preventDefault();
+        pendingFocusRef.current = nextIndex;
+        setVisibleRange(
+            getVirtualRows({
+                scrollOffset: nextIndex * 36,
+                viewportSize: noteListRef.current?.clientHeight || 360,
+                itemCount: noteRows.length,
+                itemSize: 36,
+                overscan: 8
+            })
+        );
+    };
 
     const commitTagRename = (oldName) => {
         const next = renameTagValue.trim().replace(/^#/, '');
@@ -129,7 +260,7 @@ const NotesSidebar = ({
         </h4>
     );
 
-    const folderTree = buildFolderTree(folders);
+    const folderTree = useMemo(() => buildFolderTree(folders), [folders]);
 
     const renderFolderNodes = (nodes, depth = 0) =>
         nodes.flatMap((node) => {
@@ -180,20 +311,9 @@ const NotesSidebar = ({
                     )}
                     <button
                         type="button"
-                        className={`nb-tree-item${folder === node.path ? ' active' : ''}${dragOverFolder === node.path ? ' drop-target' : ''}`}
+                        className={`nb-tree-item${folder === node.path ? ' active' : ''}`}
                         onClick={() => onFolder(node.path)}
                         title={node.path}
-                        onDragOver={(event) => {
-                            event.preventDefault();
-                            setDragOverFolder(node.path);
-                        }}
-                        onDragLeave={() => setDragOverFolder(null)}
-                        onDrop={(event) => {
-                            event.preventDefault();
-                            setDragOverFolder(null);
-                            const noteId = event.dataTransfer.getData('text/snowball-note-id');
-                            if (noteId) onAddFolderToNote?.(noteId, node.path);
-                        }}
                     >
                         <span className="nb-tree-label">
                             {dot && <span className="nb-subject-dot" style={{ background: dot }} aria-hidden="true" />}
@@ -262,20 +382,7 @@ const NotesSidebar = ({
                         >
                             <Icon size={15} />
                             <span>{label}</span>
-                            <em>
-                                {
-                                    notes.filter((note) => {
-                                        const meta = getNoteMeta(note);
-                                        if (id === 'trash') return meta.trashed;
-                                        if (meta.trashed) return false;
-                                        if (id === 'favorites') return meta.favorite;
-                                        if (id === 'pinned') return meta.pinned;
-                                        if (id === 'recent')
-                                            return Date.now() - (note.updatedAt || 0) <= 7 * 24 * 3600 * 1000;
-                                        return true;
-                                    }).length
-                                }
-                            </em>
+                            <em>{viewCounts[id]}</em>
                         </button>
                     ))}
                 </div>
@@ -378,24 +485,32 @@ const NotesSidebar = ({
                             {search ? 'No notes match this search.' : 'Nothing here yet. Create a note to start.'}
                         </p>
                     ) : (
-                        <div className="nb-note-list">
-                            {filtered.map((note) => {
-                                const meta = getNoteMeta(note);
+                        <div
+                            ref={noteListRef}
+                            className={`nb-note-list${view === 'trash' ? ' trash' : ''}`}
+                            onScroll={virtualized ? queueRangeUpdate : undefined}
+                        >
+                            {virtualized && (
+                                <div
+                                    className="nb-note-spacer"
+                                    style={{ height: range.offsetTop }}
+                                    aria-hidden="true"
+                                />
+                            )}
+                            {noteRows.slice(range.start, range.end).map(({ note, meta, title }, rowOffset) => {
+                                const rowIndex = range.start + rowOffset;
                                 return (
                                     <div
                                         key={note.id}
-                                        className={`nb-note-item${String(note.id) === String(activeId) ? ' active' : ''}`}
+                                        className={`nb-note-item${view !== 'trash' ? ' compact' : ''}${String(note.id) === String(activeId) ? ' active' : ''}`}
                                     >
                                         <button
+                                            id={`nb-note-row-${rowIndex}`}
                                             type="button"
                                             className="nb-note-open"
                                             onClick={() => onOpen(note.id)}
-                                            draggable
-                                            onDragStart={(event) => {
-                                                event.dataTransfer.setData('text/snowball-note-id', String(note.id));
-                                                event.dataTransfer.effectAllowed = 'copy';
-                                            }}
-                                            title="Drag onto a folder to add it"
+                                            onKeyDown={(event) => handleNoteTab(event, rowIndex)}
+                                            title={title}
                                         >
                                             <span className="nb-note-title">
                                                 {meta.kind === 'document' && (
@@ -403,21 +518,10 @@ const NotesSidebar = ({
                                                 )}
                                                 {meta.pinned && <Pin size={12} className="nb-pin-icon" />}
                                                 {meta.favorite && <Star size={12} className="nb-star" />}
-                                                {getNoteTitle(note)}
-                                            </span>
-                                            <span className="nb-note-excerpt">
-                                                {search
-                                                    ? getSearchSnippet(note, search, 110)
-                                                    : getNoteExcerpt(note, 90) || 'Empty note'}
-                                            </span>
-                                            <span className="nb-note-meta">
-                                                <em title={(meta.folders || [meta.folder]).join(', ')}>
-                                                    {(meta.folders || [meta.folder]).join(' · ')}
-                                                </em>
-                                                <time>{formatDate(note.updatedAt)}</time>
+                                                {title}
                                             </span>
                                         </button>
-                                        {view === 'trash' ? (
+                                        {view === 'trash' && (
                                             <div className="nb-note-actions">
                                                 <button
                                                     type="button"
@@ -435,10 +539,17 @@ const NotesSidebar = ({
                                                     Delete
                                                 </button>
                                             </div>
-                                        ) : null}
+                                        )}
                                     </div>
                                 );
                             })}
+                            {virtualized && (
+                                <div
+                                    className="nb-note-spacer"
+                                    style={{ height: range.offsetBottom }}
+                                    aria-hidden="true"
+                                />
+                            )}
                         </div>
                     )}
                 </section>

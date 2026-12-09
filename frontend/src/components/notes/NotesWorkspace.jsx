@@ -489,15 +489,6 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         }
     }
 
-    async function addFolderToNote(noteId, folderName) {
-        const record = notesRef.current.find((note) => String(note.id) === String(noteId));
-        if (!record) return;
-        const meta = parseNoteContent(record.content).meta;
-        const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder];
-        if (folders.some((entry) => compareText(entry) === compareText(folderName))) return;
-        await applyRecordMeta(noteId, { folders: [...folders, folderName] });
-    }
-
     async function duplicateActiveNote() {
         if (!activeId) return;
         await flushSave();
@@ -1993,7 +1984,6 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                         }}
                         onRenameFolder={renameFolder}
                         onRenameTag={renameTag}
-                        onAddFolderToNote={addFolderToNote}
                         onTag={(nextTag) => {
                             setTag(nextTag);
                             setFolder(null);
@@ -3000,7 +2990,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-secondary-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.45rem 0.7rem; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
                 .nb-search { display: flex; align-items: center; gap: 0.4rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.4rem 0.55rem; color: var(--text-secondary); }
                 .nb-search input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary); font-size: 0.78rem; outline: none; }
-                .nb-sidebar-scroll { flex: 1; overflow-y: auto; padding: 0.5rem 0.55rem 1rem; }
+                .nb-sidebar-scroll { flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.5rem 0.55rem 1rem; touch-action: pan-y; }
                 .nb-view-list { display: flex; flex-direction: column; gap: 1px; margin-bottom: 0.5rem; }
                 .nb-view { display: flex; align-items: center; gap: 0.5rem; background: transparent; border: none; color: var(--text-secondary); font-size: 0.8rem; padding: 0.45rem 0.5rem; border-radius: 6px; cursor: pointer; text-align: left; }
                 .nb-view:hover { background: var(--bg-card); color: var(--text-primary); }
@@ -3034,24 +3024,24 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-results-head { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; margin-bottom: 0.35rem; }
                 .nb-results-head h4 { margin: 0; }
                 .nb-results-head select { background: var(--bg-card); color: var(--text-secondary); border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.68rem; padding: 0.15rem 0.25rem; }
-                .nb-note-list { display: flex; flex-direction: column; gap: 2px; }
-                .nb-note-item { border-radius: 8px; border: 1px solid transparent; content-visibility: auto; contain-intrinsic-size: auto 78px; }
+                .nb-note-list { display: flex; flex-direction: column; max-height: 40vh; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; }
+                .nb-note-list.trash { gap: 1px; }
+                .nb-note-spacer { flex: 0 0 auto; pointer-events: none; }
+                .nb-note-item { flex: 0 0 auto; border-radius: 6px; border: 1px solid transparent; }
+                .nb-note-item.compact { height: 36px; overflow: hidden; }
                 .nb-note-item:hover { background: var(--bg-card); }
                 .nb-note-item.active { background: color-mix(in srgb, var(--accent-color) 12%, var(--bg-card)); border-color: color-mix(in srgb, var(--accent-color) 35%, var(--border-color)); }
-                .nb-note-open { display: flex; flex-direction: column; gap: 0.2rem; width: 100%; text-align: left; background: transparent; border: none; padding: 0.5rem 0.55rem; cursor: pointer; color: inherit; }
-                .nb-note-title { display: flex; align-items: center; gap: 0.3rem; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .nb-note-open { display: flex; align-items: center; width: 100%; min-height: 34px; text-align: left; background: transparent; border: none; padding: 0.35rem 0.55rem; cursor: pointer; color: inherit; }
+                .nb-note-item.compact .nb-note-open { height: 100%; min-height: 0; padding: 0 0.55rem; }
+                .nb-note-title { display: flex; align-items: center; gap: 0.3rem; min-width: 0; width: 100%; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
                 .nb-star { color: var(--accent-color); flex-shrink: 0; }
-                .nb-note-excerpt { font-size: 0.72rem; color: var(--text-secondary); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
-                .nb-note-meta { display: flex; align-items: center; gap: 0.4rem; font-size: 0.65rem; color: var(--text-secondary); opacity: 0.8; }
-                .nb-note-meta em { font-style: normal; }
-                .nb-note-meta time { margin-left: auto; }
                 .nb-note-actions { display: flex; gap: 0.3rem; padding: 0 0.55rem 0.5rem; }
                 .nb-note-actions button { flex: 1; font-size: 0.68rem; padding: 0.25rem; border-radius: 5px; border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-secondary); cursor: pointer; }
                 .nb-note-actions button.danger { color: var(--danger-color); border-color: color-mix(in srgb, var(--danger-color) 40%, var(--border-color)); }
                 .nb-side-empty { font-size: 0.72rem; color: var(--text-secondary); opacity: 0.8; line-height: 1.4; margin: 0.2rem 0; }
                 .nb-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-primary); }
                 .nb-toolbar { display: flex; align-items: center; gap: 0.15rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); overflow-x: auto; scrollbar-width: none; }
-                .nb-toolbar::-webkit-scrollbar, .nb-sidebar-scroll::-webkit-scrollbar { display: none; }
+                .nb-toolbar::-webkit-scrollbar, .nb-sidebar-scroll::-webkit-scrollbar, .nb-note-list::-webkit-scrollbar { display: none; }
                 .nb-toolbar-divider { width: 1px; height: 20px; background: var(--border-color); margin: 0 0.25rem; flex-shrink: 0; }
                 .nb-toolbar-hint { font-size: 0.72rem; color: var(--text-secondary); }
                 .nb-findbar { display: flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border-color); background: var(--bg-card); flex-wrap: wrap; }
@@ -3202,7 +3192,6 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-version-preview { flex-basis: 100%; font-size: 0.75rem; color: var(--text-secondary); background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.55rem 0.7rem; white-space: pre-wrap; }
                 .nb-doc-icon { color: var(--accent-color); flex-shrink: 0; }
                 .nb-pin-icon { color: var(--accent-color); flex-shrink: 0; }
-                .nb-tree-item.drop-target { outline: 2px dashed var(--accent-color); outline-offset: -2px; background: color-mix(in srgb, var(--accent-color) 12%, transparent); }
                 .nb-template-grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; text-align: left; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.7rem; color: var(--text-secondary); cursor: pointer; }
                 .nb-template-grid button:hover { border-color: var(--accent-color); color: var(--text-primary); }
                 .nb-template-grid strong { font-size: 0.8rem; color: var(--text-primary); }
@@ -3218,19 +3207,23 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                     .nb-info-scrim { display: block; position: fixed; inset: 0; z-index: 3040; background: rgba(0,0,0,0.35); border: none; }
                 }
                 @media (max-width: 900px) {
+                    .nb-shell { padding-top: var(--safe-top); }
                     .nb-rail { display: none; }
-                    .nb-sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 3060; transform: translateX(-102%); transition: transform 0.2s ease; width: min(320px, 86vw); box-shadow: 12px 0 30px rgba(0,0,0,0.3); }
+                    .nb-sidebar { position: fixed; left: var(--safe-left); top: var(--safe-top); right: auto; bottom: var(--safe-bottom); height: auto; z-index: 3060; transform: translateX(-102%); transition: transform 0.2s ease; width: min(320px, 86vw); box-shadow: 12px 0 30px rgba(0,0,0,0.3); }
                     .nb-sidebar.open { transform: translateX(0); }
                     .nb-body.sidebar-hidden .nb-sidebar { display: flex; }
                     .nb-sidebar-close { display: inline-flex; }
                     .nb-scrim { display: block; position: fixed; inset: 0; z-index: 3050; background: rgba(0,0,0,0.35); border: none; }
                     .nb-save-state { display: none; }
                     .nb-editor { padding: 1rem 0.85rem 3rem; }
-                    .nb-topbar { gap: 0.25rem; padding: 0.4rem 0.5rem; }
+                    .nb-topbar { gap: 0.25rem; padding: 0.4rem 0.5rem; margin-bottom: 0 !important; text-align: left; }
                     .nb-topbar-actions { gap: 0; }
                     .nb-title-input { font-size: 0.92rem; }
                     .nb-toolbar { padding: 0.35rem 0.45rem; }
                     .nb-statusbar { gap: 0.6rem; padding: 0.3rem 0.5rem; }
+                    main.nb-main { width: auto !important; max-width: none !important; gap: 0 !important; }
+                    .nb-sidebar-scroll { padding-bottom: calc(6rem + var(--safe-bottom)); }
+                    .nb-editor-wrap { touch-action: pan-y; }
                 }
                 @media (max-width: 560px) {
                     .nb-topbar { flex-wrap: wrap; row-gap: 0.25rem; }

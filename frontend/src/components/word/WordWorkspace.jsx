@@ -912,8 +912,8 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
     return (
         <div className="wd-overlay" role="dialog" aria-modal="true" aria-label="Snowball Word editor">
             <style>{`
-                .wd-overlay { position: fixed; inset: 0; z-index: 3000; background: var(--bg-primary); color: var(--text-primary); display: flex; }
-                .wd-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+                .wd-overlay { position: fixed; inset: 0; z-index: 3000; background: var(--bg-primary); color: var(--text-primary); display: flex; min-width: 0; min-height: 0; overflow: hidden; }
+                .wd-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; height: 100%; overflow: hidden; }
                 .wd-topbar { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); flex-wrap: wrap; }
                 .wd-title-input { flex: 1; min-width: 140px; border: none; background: transparent; color: var(--text-primary); font-size: 1rem; font-weight: 700; padding: 0.35rem 0.25rem; outline: none; }
                 .wd-save-state { font-size: 0.72rem; color: var(--text-secondary); white-space: nowrap; }
@@ -923,7 +923,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-primary-btn { display: inline-flex; align-items: center; gap: 0.4rem; background: var(--accent-color); color: var(--on-accent); border: none; border-radius: 8px; padding: 0.45rem 0.75rem; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
                 .wd-secondary-btn { display: inline-flex; align-items: center; gap: 0.4rem; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.42rem 0.65rem; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
                 .wd-secondary-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-                .wd-body { display: flex; flex: 1; min-height: 0; position: relative; }
+                .wd-body { display: flex; flex: 1 1 0%; min-height: 0; min-width: 0; position: relative; overflow: hidden; }
                 .wd-body.sidebar-hidden .wd-sidebar { display: none; }
                 .wd-sidebar { width: 290px; flex-shrink: 0; border-right: 1px solid var(--border-color); background: var(--bg-secondary); display: flex; flex-direction: column; min-height: 0; }
                 .wd-sidebar-head { padding: 0.75rem; border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 0.6rem; }
@@ -946,7 +946,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-doc-actions button { flex: 1; font-size: 0.68rem; padding: 0.25rem; border-radius: 5px; border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-secondary); cursor: pointer; }
                 .wd-doc-actions button.danger { color: var(--danger-color); border-color: color-mix(in srgb, var(--danger-color) 40%, var(--border-color)); }
                 .wd-side-empty { font-size: 0.72rem; color: var(--text-secondary); opacity: 0.8; line-height: 1.4; }
-                .wd-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-primary); }
+                .wd-main { flex: 1 1 0%; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-primary); }
                 .wd-toolbar { display: flex; align-items: center; gap: 0.15rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); overflow-x: auto; scrollbar-width: none; }
                 .wd-toolbar::-webkit-scrollbar { display: none; }
                 .wd-tool { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 0.3rem; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); cursor: pointer; flex-shrink: 0; font-size: 0.72rem; font-weight: 600; }
@@ -975,7 +975,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-pagesetup { margin: 0; border-left: none; border-right: none; border-top: none; min-width: 0; }
                 .wd-linkbar input { flex: 1; min-width: 160px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font-size: 0.75rem; padding: 0.3rem 0.45rem; }
                 .wd-charbar button { background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 6px; font-size: 0.85rem; padding: 0.25rem 0.45rem; cursor: pointer; }
-                .wd-page-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 1.25rem 1rem 3rem; background: color-mix(in srgb, var(--bg-secondary) 60%, var(--bg-primary)); }
+                .wd-page-scroll { flex: 1 1 0%; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 1.25rem 1rem 3rem; background: color-mix(in srgb, var(--bg-secondary) 60%, var(--bg-primary)); }
                 .wd-page { background: #ffffff; color: #161616; margin: 0 auto; box-shadow: 0 6px 24px rgba(0,0,0,0.35); }
                 .wd-page-gutter { display: flex; align-items: center; justify-content: flex-end; height: 32px; margin: 0 calc(var(--wd-margin, 0px) * -1); padding: 0 14px; background: #dfe3e8; border-top: 1px solid #c6ccd4; border-bottom: 1px solid #c6ccd4; }
                 .wd-page-gutter span { font-family: sans-serif; font-size: 9pt; color: #6b7280; }
@@ -1023,8 +1023,8 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-prose img { max-width: 100%; height: auto; display: block; margin: 0.6em auto; }
                 .wd-prose a { color: #1a56db; text-decoration: underline; }
                 .wd-prose hr { border: none; border-top: 1px solid #ccc; margin: 1.2em 0; }
-                .wd-prose table { border-collapse: collapse; width: 100%; margin: 0.8em 0; }
-                .wd-prose th, .wd-prose td { border: 1px solid #bbb; padding: 0.4em 0.55em; vertical-align: top; min-width: 60px; }
+                .wd-prose table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0.8em 0; }
+                .wd-prose th, .wd-prose td { border: 1px solid #bbb; padding: 0.4em 0.55em; vertical-align: top; min-width: 0; overflow-wrap: anywhere; }
                 .wd-prose th { background: #f0f0f0; font-weight: 700; }
                 .wd-prose .selectedCell { background: #dbeafe; }
                 .wd-page-break { border: none; border-top: 2px dashed #b0b0b0; margin: 1.5em 0; position: relative; height: 0; }
@@ -1076,10 +1076,21 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-menu-scrim { position: fixed; inset: 0; z-index: 3055; background: transparent; border: none; padding: 0; }
                 .wd-scrim { display: none; }
                 @media (max-width: 900px) {
+                    .wd-shell { padding-top: var(--safe-top); }
                     .wd-sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 3060; transform: translateX(-102%); transition: transform 0.2s ease; width: min(320px, 86vw); box-shadow: 12px 0 30px rgba(0,0,0,0.3); }
                     .wd-sidebar.open { transform: translateX(0); }
                     .wd-scrim { display: block; position: fixed; inset: 0; z-index: 3050; background: rgba(0,0,0,0.45); border: none; }
-                    .wd-page-scroll { padding: 0.75rem 0.4rem 2rem; }
+                    .wd-topbar { margin-bottom: 0 !important; text-align: left; gap: 0.25rem; padding: 0.35rem 0.45rem; }
+                    .wd-title-input { flex: 1 1 40%; min-width: 0; }
+                    .wd-body { flex: 1 1 0%; min-height: 0; min-width: 0; }
+                    main.wd-main { width: auto !important; max-width: none !important; gap: 0 !important; }
+                    .wd-toolbar { min-width: 0; flex: 0 0 auto; touch-action: pan-x; }
+                    .wd-pagesetup { width: 100%; max-width: 100%; min-width: 0; flex: 0 0 auto; flex-wrap: nowrap; }
+                    .wd-pagesetup > * { flex: 0 0 auto; }
+                    .wd-pagesetup .wd-save-state { max-width: 38vw; overflow: hidden; text-overflow: ellipsis; }
+                    .wd-page-scroll { flex: 1 1 0%; min-height: 0; min-width: 0; padding: 0.5rem 0.4rem calc(6rem + var(--safe-bottom)); }
+                    .wd-page { width: 100% !important; min-width: 0; padding: 16px !important; --wd-margin: 16px !important; }
+                    .wd-prose { min-height: 0; overflow-wrap: anywhere; }
                 }
             `}</style>
 
