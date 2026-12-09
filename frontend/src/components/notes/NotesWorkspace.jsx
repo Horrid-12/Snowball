@@ -83,6 +83,7 @@ import {
     getNoteMeta,
     getNoteTitle,
     getTemplate,
+    isFolderWithin,
     NOTE_TEMPLATES,
     parseNoteContent,
     renameTagInBody,
@@ -229,6 +230,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     const suppressedRef = useRef(false);
     const appliedIdRef = useRef(null);
     const appliedUnlockedRef = useRef(null);
+    const pendingSectionRef = useRef('');
     const saveTimerRef = useRef(null);
     const savingRef = useRef(false);
     const saveAgainRef = useRef(false);
@@ -421,21 +423,29 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         const next = String(newName || '').trim();
         if (!next || next === oldName) return;
         await flushSave();
+        const oldKey = compareText(oldName);
+        const prefix = `${oldKey}/`;
+        // Renaming a parent folder also renames its subfolders, so the tree
+        // never ends up split across the old and new prefix.
+        const remap = (entry) => {
+            const key = compareText(entry);
+            if (key === oldKey) return next;
+            if (key.startsWith(prefix)) return `${next}${entry.slice(oldName.length)}`;
+            return entry;
+        };
         const affected = notesRef.current.filter((note) => {
             const meta = parseNoteContent(note.content).meta;
             const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder];
-            return folders.some((entry) => compareText(entry) === compareText(oldName));
+            return folders.some((entry) => remap(entry) !== entry);
         });
         for (const note of affected) {
             const meta = parseNoteContent(note.content).meta;
-            const folders = (meta.folders?.length > 0 ? meta.folders : [meta.folder]).map((entry) =>
-                compareText(entry) === compareText(oldName) ? next : entry
-            );
+            const folders = (meta.folders?.length > 0 ? meta.folders : [meta.folder]).map(remap);
             const deduped = [...new Map(folders.map((entry) => [compareText(entry), entry])).values()];
             await applyRecordMeta(note.id, { folders: deduped });
         }
-        if (folder && compareText(folder) === compareText(oldName)) {
-            setFolder(next);
+        if (folder && isFolderWithin(folder, oldName)) {
+            setFolder(remap(folder));
         }
     }
 
@@ -796,19 +806,48 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         scheduleSave();
     }
 
-    async function openWikilink(noteTitle) {
+    async function openWikilink(noteTitle, section = '') {
         const target = notesRef.current.find(
             (note) =>
                 !parseNoteContent(note.content).meta.trashed &&
                 compareText(getNoteTitle(note)) === compareText(noteTitle)
         );
         if (target) {
+            const isDocument = parseNoteContent(target.content).meta.kind === 'document';
+            const sameNote = String(target.id) === String(activeIdRef.current);
+            pendingSectionRef.current = section && !sameNote && !isDocument ? section : '';
             await selectNote(target.id);
+            if (section && sameNote && !isDocument) scrollToSection(section);
             return;
         }
         if (await nativeConfirm(`"${noteTitle}" does not exist yet. Create it?`)) {
             await createRecord({ title: noteTitle, body: '<p></p>', folder: metaRef.current.folder || 'Inbox' });
         }
+    }
+
+    // Jump to the heading a `[[Note#Heading]]` link points at.
+    function scrollToSection(section) {
+        const instance = editorRef.current;
+        if (!instance || instance.isDestroyed) return false;
+        const needle = compareText(section);
+        if (!needle) return false;
+        let headingPos = null;
+        instance.state.doc.descendants((node, pos) => {
+            if (headingPos !== null) return false;
+            if (node.type.name === 'heading' && compareText(node.textContent).includes(needle)) {
+                headingPos = pos;
+                return false;
+            }
+            return true;
+        });
+        if (headingPos === null) return false;
+        instance
+            .chain()
+            .focus()
+            .setTextSelection(headingPos + 1)
+            .scrollIntoView()
+            .run();
+        return true;
     }
 
     const handleEditorUpdate = useCallback(({ editor }) => {
@@ -942,6 +981,12 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
             setSaveState('saved');
             sourceRef.current = editor.storage.markdown.getMarkdown();
             setSource(sourceRef.current);
+
+            if (pendingSectionRef.current) {
+                const pending = pendingSectionRef.current;
+                pendingSectionRef.current = '';
+                window.requestAnimationFrame(() => scrollToSection(pending));
+            }
         }
     }, [editor, activeId, access, notes]);
 
@@ -2330,7 +2375,10 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                                                 const target = event.target.closest('[data-wikilink]');
                                                 if (target) {
                                                     event.preventDefault();
-                                                    openWikilink(target.getAttribute('data-wikilink'));
+                                                    openWikilink(
+                                                        target.getAttribute('data-wikilink'),
+                                                        target.getAttribute('data-wikilink-section') || ''
+                                                    );
                                                 }
                                             }}
                                         >
@@ -2945,6 +2993,8 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-tree-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; border: none; background: transparent; color: var(--text-secondary); font-size: 0.78rem; padding: 0.35rem 0.5rem; border-radius: 6px; cursor: pointer; text-align: left; }
                 .nb-tree-row { display: flex; align-items: center; }
                 .nb-tree-row .nb-tree-item { flex: 1; min-width: 0; }
+                .nb-tree-toggle { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 20px; flex-shrink: 0; border: none; background: transparent; color: var(--text-secondary); cursor: pointer; padding: 0; }
+                .nb-tree-toggle:hover { color: var(--accent-color); }
                 .nb-tree-rename { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; opacity: 0; flex-shrink: 0; }
                 .nb-tree-row:hover .nb-tree-rename, .nb-tree-rename:focus-visible { opacity: 1; }
                 .nb-tree-rename:hover { color: var(--accent-color); background: var(--bg-card); }
@@ -2960,7 +3010,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-results-head h4 { margin: 0; }
                 .nb-results-head select { background: var(--bg-card); color: var(--text-secondary); border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.68rem; padding: 0.15rem 0.25rem; }
                 .nb-note-list { display: flex; flex-direction: column; gap: 2px; }
-                .nb-note-item { border-radius: 8px; border: 1px solid transparent; }
+                .nb-note-item { border-radius: 8px; border: 1px solid transparent; content-visibility: auto; contain-intrinsic-size: auto 78px; }
                 .nb-note-item:hover { background: var(--bg-card); }
                 .nb-note-item.active { background: color-mix(in srgb, var(--accent-color) 12%, var(--bg-card)); border-color: color-mix(in srgb, var(--accent-color) 35%, var(--border-color)); }
                 .nb-note-open { display: flex; flex-direction: column; gap: 0.2rem; width: 100%; text-align: left; background: transparent; border: none; padding: 0.5rem 0.55rem; cursor: pointer; color: inherit; }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+    buildFolderTree,
     buildGraph,
     compareText,
     DEFAULT_NOTE_META,
@@ -12,6 +13,9 @@ import {
     getAllNoteTags,
     getBacklinkSources,
     getLinkedTitles,
+    getNoteExcerpt,
+    getSearchSnippet,
+    isFolderWithin,
     NOTE_TEMPLATES,
     parseNoteContent,
     renameTagInBody,
@@ -81,7 +85,11 @@ test('hashtag extraction ignores pasted hex colors and bare numbers', () => {
 });
 
 test('tag rename rewrites lists (incl. nested + merge dedupe) and body hashtags', () => {
-    assert.deepEqual(renameTagInList(['cs', 'cs/review', 'os'], 'cs', 'comp-sci'), ['comp-sci', 'comp-sci/review', 'os']);
+    assert.deepEqual(renameTagInList(['cs', 'cs/review', 'os'], 'cs', 'comp-sci'), [
+        'comp-sci',
+        'comp-sci/review',
+        'os'
+    ]);
     assert.deepEqual(renameTagInList(['cs', 'comp-sci'], 'cs', 'comp-sci'), ['comp-sci']);
     assert.equal(
         renameTagInBody('<p>#cs and #cs/review and #cstream</p>', 'cs', 'comp-sci'),
@@ -101,14 +109,19 @@ test('pinned and recent views filter by meta and updatedAt', () => {
         ['a']
     );
     assert.deepEqual(
-        filterNotes(notes, { view: 'recent' }).map((entry) => entry.id).sort(),
+        filterNotes(notes, { view: 'recent' })
+            .map((entry) => entry.id)
+            .sort(),
         ['a', 'c']
     );
 });
 
 test('kind and page settings round-trip; legacy notes are notes', () => {
     const doc = parseNoteContent(
-        serializeNoteContent({ kind: 'document', page: 'letter', orientation: 'landscape', margin: 'wide' }, '<p>Doc</p>')
+        serializeNoteContent(
+            { kind: 'document', page: 'letter', orientation: 'landscape', margin: 'wide' },
+            '<p>Doc</p>'
+        )
     );
     assert.equal(doc.meta.kind, 'document');
     assert.equal(doc.meta.page, 'letter');
@@ -266,4 +279,56 @@ test('every template has a unique id and real body', () => {
 
 test('compareText normalises case and whitespace', () => {
     assert.equal(compareText('  Linear   Algebra '), 'linear algebra');
+});
+
+test('folder tree nests on slashes and rolls counts up', () => {
+    const tree = buildFolderTree([
+        { folder: 'Work', count: 1 },
+        { folder: 'Work/Projects', count: 2 },
+        { folder: 'Work/Projects/Snowball', count: 3 },
+        { folder: 'Home', count: 1 }
+    ]);
+    assert.deepEqual(
+        tree.map((node) => node.path),
+        ['Home', 'Work']
+    );
+    const work = tree[1];
+    assert.equal(work.count, 6);
+    assert.equal(work.ownCount, 1);
+    assert.deepEqual(
+        work.children.map((node) => node.path),
+        ['Work/Projects']
+    );
+    assert.equal(work.children[0].count, 5);
+    assert.equal(work.children[0].children[0].path, 'Work/Projects/Snowball');
+});
+
+test('selecting a parent folder includes subfolders', () => {
+    const notes = [
+        note('a', serializeNoteContent({ folders: ['Work'] }, '<p>A</p>'), 'A'),
+        note('b', serializeNoteContent({ folders: ['Work/Projects'] }, '<p>B</p>'), 'B'),
+        note('c', serializeNoteContent({ folders: ['Workshop'] }, '<p>C</p>'), 'C')
+    ];
+    assert.deepEqual(
+        filterNotes(notes, { view: 'folder', folder: 'Work' }).map((entry) => entry.id),
+        ['a', 'b']
+    );
+    assert.deepEqual(
+        filterNotes(notes, { view: 'folder', folder: 'Work/Projects' }).map((entry) => entry.id),
+        ['b']
+    );
+    assert.equal(isFolderWithin('Work/Projects', 'Work'), true);
+    assert.equal(isFolderWithin('Workshop', 'Work'), false);
+});
+
+test('search snippets start at the match', () => {
+    const long = `${'filler '.repeat(30)}eigenvalue decomposition${' tail'.repeat(20)}`;
+    const entry = note('a', serializeNoteContent({ folders: ['Math'] }, `<p>${long}</p>`), 'Linear algebra');
+    const snippet = getSearchSnippet(entry, 'eigenvalue', 60);
+    assert.match(snippet, /eigenvalue decomposition/);
+    assert.ok(snippet.startsWith('…'));
+    assert.ok(snippet.endsWith('…'));
+    // Title hits fall back to the plain excerpt.
+    assert.equal(getSearchSnippet(entry, 'linear', 10), getNoteExcerpt(entry, 10));
+    assert.equal(getSearchSnippet(entry, '', 10), getNoteExcerpt(entry, 10));
 });

@@ -244,6 +244,58 @@ export const getAllNoteFolders = (notes) => {
         .sort((a, b) => a.folder.localeCompare(b.folder));
 };
 
+/** True when `entry` is `target` itself or a subfolder of it (`Work/Projects`). */
+export const isFolderWithin = (entry, target) => {
+    const key = compareText(entry);
+    const base = compareText(target);
+    return Boolean(base) && (key === base || key.startsWith(`${base}/`));
+};
+
+/**
+ * Turn flat `Work/Projects` folder paths into a nested tree. Parent folders that
+ * only exist implicitly still get a node so they are clickable, with counts
+ * rolled up from their descendants.
+ */
+export const buildFolderTree = (folders = []) => {
+    const nodes = new Map();
+    const roots = [];
+
+    const ensure = (path) => {
+        if (nodes.has(path)) return nodes.get(path);
+        const segments = path.split('/');
+        const node = { name: segments[segments.length - 1], path, count: 0, ownCount: 0, children: [] };
+        nodes.set(path, node);
+        if (segments.length === 1) {
+            roots.push(node);
+        } else {
+            ensure(segments.slice(0, -1).join('/')).children.push(node);
+        }
+        return node;
+    };
+
+    (folders || []).forEach(({ folder, count } = {}) => {
+        const path = String(folder || '').trim();
+        const amount = Number(count) || 0;
+        if (!path) return;
+        ensure(path).ownCount += amount;
+        let ancestor = path;
+        while (ancestor) {
+            ensure(ancestor).count += amount;
+            const cut = ancestor.lastIndexOf('/');
+            ancestor = cut === -1 ? '' : ancestor.slice(0, cut);
+        }
+    });
+
+    const sortNodes = (list) => {
+        list.sort((a, b) => a.name.localeCompare(b.name));
+        list.forEach((node) => {
+            sortNodes(node.children);
+        });
+    };
+    sortNodes(roots);
+    return roots;
+};
+
 export const getBacklinkSources = (notes, targetNote) => {
     if (!targetNote) return [];
     const targetKey = compareText(getNoteTitle(targetNote));
@@ -364,7 +416,9 @@ export const filterNotes = (notes, { view = 'all', folder = null, tag = null, se
         if (view === 'recent' && Date.now() - (note.updatedAt || 0) > 7 * 24 * 3600 * 1000) return false;
         if (view === 'folder' && folder) {
             const folders = meta.folders?.length > 0 ? meta.folders : [meta.folder || DEFAULT_FOLDER];
-            if (!folders.some((entry) => compareText(entry) === compareText(folder))) return false;
+            const target = compareText(folder);
+            // Selecting a parent folder in the tree also shows its subfolders.
+            if (!folders.some((entry) => isFolderWithin(entry, target))) return false;
         }
         if (view === 'tag' && tag) {
             const tags = locked ? meta.tags : [...meta.tags, ...extractTags(body)];
@@ -411,6 +465,26 @@ export const getNoteExcerpt = (note, length = 120) => {
     if (locked) return 'Locked note';
     const text = stripHtmlTags(body).replace(/\s+/g, ' ').trim();
     return text.length > length ? `${text.slice(0, length)}…` : text;
+};
+
+/**
+ * Excerpt that starts at the search hit so the sidebar shows the matched text
+ * instead of the first 90 characters of the note.
+ */
+export const getSearchSnippet = (note, query, length = 110) => {
+    const needle = compareText(query);
+    if (!needle) return getNoteExcerpt(note, length);
+    if (compareText(getNoteTitle(note)).includes(needle)) return getNoteExcerpt(note, length);
+
+    const { body, locked } = parseNoteContent(note?.content);
+    if (locked) return 'Locked note';
+    const text = stripHtmlTags(body).replace(/\s+/g, ' ').trim();
+    const index = text.toLocaleLowerCase().indexOf(needle);
+    if (index === -1) return getNoteExcerpt(note, length);
+
+    const start = Math.max(0, index - Math.floor(length / 3));
+    const end = Math.min(text.length, start + length);
+    return `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
 };
 
 export const NOTE_TEMPLATES = [

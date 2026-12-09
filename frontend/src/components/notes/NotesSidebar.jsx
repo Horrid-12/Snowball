@@ -15,7 +15,7 @@ import {
     X
 } from 'lucide-react';
 import { useState } from 'react';
-import { getNoteExcerpt, getNoteMeta, getNoteTitle } from '../../utils/noteMeta.js';
+import { buildFolderTree, getNoteExcerpt, getNoteMeta, getNoteTitle, getSearchSnippet } from '../../utils/noteMeta.js';
 import { getTagColor, loadTagColors } from '../../utils/tagColors.js';
 
 const VIEWS = [
@@ -129,6 +129,96 @@ const NotesSidebar = ({
         </h4>
     );
 
+    const folderTree = buildFolderTree(folders);
+
+    const renderFolderNodes = (nodes, depth = 0) =>
+        nodes.flatMap((node) => {
+            const sectionKey = `folder:${node.path}`;
+            const hasChildren = node.children.length > 0;
+            const isCollapsed = collapsed.includes(sectionKey);
+            const dot = subjectColorFor(node.path);
+
+            if (renamingFolder === node.path) {
+                return [
+                    <input
+                        key={`rename-${node.path}`}
+                        className="nb-folder-rename-input"
+                        style={{ marginLeft: `${depth * 12}px` }}
+                        value={renameValue}
+                        onChange={(event) => setRenameValue(event.target.value)}
+                        onFocus={(event) => event.currentTarget.select()}
+                        onBlur={() => commitFolderRename(node.path)}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                                event.preventDefault();
+                                commitFolderRename(node.path);
+                            } else if (event.key === 'Escape') {
+                                setRenamingFolder(null);
+                            }
+                        }}
+                        autoFocus
+                        aria-label="Folder path"
+                    />
+                ];
+            }
+
+            const rows = [
+                <div key={node.path} className="nb-tree-row" style={{ paddingLeft: `${depth * 12}px` }}>
+                    {hasChildren ? (
+                        <button
+                            type="button"
+                            className="nb-tree-toggle"
+                            onClick={() => toggleSection(sectionKey)}
+                            aria-expanded={!isCollapsed}
+                            aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${node.path}`}
+                        >
+                            {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                        </button>
+                    ) : (
+                        <span className="nb-tree-toggle" aria-hidden="true" />
+                    )}
+                    <button
+                        type="button"
+                        className={`nb-tree-item${folder === node.path ? ' active' : ''}${dragOverFolder === node.path ? ' drop-target' : ''}`}
+                        onClick={() => onFolder(node.path)}
+                        title={node.path}
+                        onDragOver={(event) => {
+                            event.preventDefault();
+                            setDragOverFolder(node.path);
+                        }}
+                        onDragLeave={() => setDragOverFolder(null)}
+                        onDrop={(event) => {
+                            event.preventDefault();
+                            setDragOverFolder(null);
+                            const noteId = event.dataTransfer.getData('text/snowball-note-id');
+                            if (noteId) onAddFolderToNote?.(noteId, node.path);
+                        }}
+                    >
+                        <span className="nb-tree-label">
+                            {dot && <span className="nb-subject-dot" style={{ background: dot }} aria-hidden="true" />}
+                            {node.name}
+                        </span>
+                        <em>{node.count}</em>
+                    </button>
+                    <button
+                        type="button"
+                        className="nb-tree-rename"
+                        onClick={() => {
+                            setRenamingFolder(node.path);
+                            setRenameValue(node.path);
+                        }}
+                        title="Rename folder (subfolders follow)"
+                        aria-label={`Rename folder ${node.path}`}
+                    >
+                        <Pencil size={12} />
+                    </button>
+                </div>
+            ];
+
+            if (!isCollapsed) rows.push(...renderFolderNodes(node.children, depth + 1));
+            return rows;
+        });
+
     return (
         <aside className={`nb-sidebar${mobileOpen ? ' open' : ''}`} aria-label="Notes navigation">
             <div className="nb-sidebar-head">
@@ -193,82 +283,17 @@ const NotesSidebar = ({
                     {sectionHead('folders', FolderClosed, 'Folders')}
                     {!collapsed.includes('folders') && (
                         <div className="nb-chip-list">
-                            <button
-                                type="button"
-                                className={`nb-tree-item${!folder && !tag ? ' active' : ''}`}
-                                onClick={() => onView('all')}
-                            >
-                                <span>Inbox &amp; all</span>
-                            </button>
-                            {folders.map((entry) => {
-                                const dot = subjectColorFor(entry.folder);
-                                if (renamingFolder === entry.folder) {
-                                    return (
-                                        <input
-                                            key={entry.folder}
-                                            className="nb-folder-rename-input"
-                                            value={renameValue}
-                                            onChange={(event) => setRenameValue(event.target.value)}
-                                            onFocus={(event) => event.currentTarget.select()}
-                                            onBlur={() => commitFolderRename(entry.folder)}
-                                            onKeyDown={(event) => {
-                                                if (event.key === 'Enter') {
-                                                    event.preventDefault();
-                                                    commitFolderRename(entry.folder);
-                                                } else if (event.key === 'Escape') {
-                                                    setRenamingFolder(null);
-                                                }
-                                            }}
-                                            autoFocus
-                                            aria-label="Folder name"
-                                        />
-                                    );
-                                }
-                                return (
-                                    <div key={entry.folder} className="nb-tree-row">
-                                        <button
-                                            type="button"
-                                            className={`nb-tree-item${folder === entry.folder ? ' active' : ''}${dragOverFolder === entry.folder ? ' drop-target' : ''}`}
-                                            onClick={() => onFolder(entry.folder)}
-                                            onDragOver={(event) => {
-                                                event.preventDefault();
-                                                setDragOverFolder(entry.folder);
-                                            }}
-                                            onDragLeave={() => setDragOverFolder(null)}
-                                            onDrop={(event) => {
-                                                event.preventDefault();
-                                                setDragOverFolder(null);
-                                                const noteId = event.dataTransfer.getData('text/snowball-note-id');
-                                                if (noteId) onAddFolderToNote?.(noteId, entry.folder);
-                                            }}
-                                        >
-                                            <span className="nb-tree-label">
-                                                {dot && (
-                                                    <span
-                                                        className="nb-subject-dot"
-                                                        style={{ background: dot }}
-                                                        aria-hidden="true"
-                                                    />
-                                                )}
-                                                {entry.folder}
-                                            </span>
-                                            <em>{entry.count}</em>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="nb-tree-rename"
-                                            onClick={() => {
-                                                setRenamingFolder(entry.folder);
-                                                setRenameValue(entry.folder);
-                                            }}
-                                            title="Rename folder"
-                                            aria-label={`Rename folder ${entry.folder}`}
-                                        >
-                                            <Pencil size={12} />
-                                        </button>
-                                    </div>
-                                );
-                            })}
+                            <div className="nb-tree-row">
+                                <span className="nb-tree-toggle" aria-hidden="true" />
+                                <button
+                                    type="button"
+                                    className={`nb-tree-item${!folder && !tag ? ' active' : ''}`}
+                                    onClick={() => onView('all')}
+                                >
+                                    <span>Inbox &amp; all</span>
+                                </button>
+                            </div>
+                            {renderFolderNodes(folderTree)}
                         </div>
                     )}
                 </section>
@@ -375,7 +400,9 @@ const NotesSidebar = ({
                                                 {getNoteTitle(note)}
                                             </span>
                                             <span className="nb-note-excerpt">
-                                                {getNoteExcerpt(note, 90) || 'Empty note'}
+                                                {search
+                                                    ? getSearchSnippet(note, search, 110)
+                                                    : getNoteExcerpt(note, 90) || 'Empty note'}
                                             </span>
                                             <span className="nb-note-meta">
                                                 <em title={(meta.folders || [meta.folder]).join(', ')}>

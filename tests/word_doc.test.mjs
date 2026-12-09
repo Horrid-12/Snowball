@@ -7,6 +7,7 @@ import {
     estimatePages,
     getPageDims,
     parseDocumentContent,
+    planPageBreaks,
     readingMinutes,
     sanitizeDocMeta,
     serializeDocumentContent
@@ -62,4 +63,14 @@ test('page estimation honours breaks and scroll height', () => {
     assert.equal(estimatePages({ scrollHeight: 100, pageContentHeight: 931, breaks: 2 }), 3);
     assert.equal(readingMinutes(450), 3);
     assert.equal(readingMinutes(0), 1);
+});
+
+test('planPageBreaks moves whole blocks to the next page', () => {
+    // 300 + 300 fit; the third block would overflow, so it starts page 2.
+    assert.deepEqual(planPageBreaks([300, 300, 300], 700), [2]);
+    assert.deepEqual(planPageBreaks([700, 10], 700), [1]);
+    // A single block taller than a page never produces an infinite break list.
+    assert.deepEqual(planPageBreaks([900, 100], 700), [1]);
+    assert.deepEqual(planPageBreaks([], 700), []);
+    assert.deepEqual(planPageBreaks([100, 100], 0), [1]);
 });

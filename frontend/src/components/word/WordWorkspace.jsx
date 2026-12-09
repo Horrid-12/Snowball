@@ -1,7 +1,6 @@
 import { Node as TiptapNode } from '@tiptap/core';
 import CharacterCount from '@tiptap/extension-character-count';
 import Highlight from '@tiptap/extension-highlight';
-import Image from '@tiptap/extension-image';
 import Link from '@tiptap/extension-link';
 import Subscript from '@tiptap/extension-subscript';
 import Superscript from '@tiptap/extension-superscript';
@@ -52,6 +51,8 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from 'tiptap-markdown';
+import { PageGutter, setPageGutters } from './pageGutter.js';
+import { WordImage } from './wordImage.js';
 import 'katex/dist/katex.min.css';
 
 import { useOnline } from '../../context/OnlineContext.jsx';
@@ -72,7 +73,7 @@ import {
     sanitizeMeta as sanitizeDocMeta,
     serializeNoteContent as serializeDocumentContent
 } from '../../utils/noteMeta.js';
-import { countPageBreaks, estimatePages, getPageDims, PAGE_SIZES, readingMinutes } from '../../utils/wordDocUtils.js';
+import { countPageBreaks, getPageDims, PAGE_SIZES, planPageBreaks, readingMinutes } from '../../utils/wordDocUtils.js';
 import { Callout, CodeHighlight, InlineMath, RichCodeBlock } from '../notes/codeBlockViews.jsx';
 
 const NotesWorkspaceLazy = lazy(() => import('../notes/NotesWorkspace.jsx'));
@@ -197,6 +198,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
     const [charsOpen, setCharsOpen] = useState(false);
     const [findOpen, setFindOpen] = useState(false);
     const [historyOpen, setHistoryOpen] = useState(false);
+    const [pageCount, setPageCount] = useState(1);
     const [historyVersions, setHistoryVersions] = useState([]);
     const [previewVersionId, setPreviewVersionId] = useState(null);
     const [findQuery, setFindQuery] = useState('');
@@ -272,13 +274,14 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
             TableRow,
             TableHeader,
             TableCell,
-            Image.configure({ allowBase64: true }),
+            WordImage.configure({ allowBase64: true }),
             CharacterCount,
             Markdown,
             RichCodeBlock,
             InlineMath,
             Callout,
             CodeHighlight,
+            PageGutter,
             PageBreak
         ],
         content: '<p></p>',
@@ -302,6 +305,59 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
             if (editorRef.current === editor) editorRef.current = null;
         };
     }, [editor]);
+
+    // ---------------------------------------------------------------- pagination
+    // Page gaps are measured from the rendered blocks, so every page break sits
+    // on a real block boundary and gutters never enter the saved document.
+    useEffect(() => {
+        if (!editor || editor.isDestroyed) return undefined;
+        const { contentHeight } = getPageDims(meta);
+        let frame = 0;
+
+        const measure = () => {
+            frame = 0;
+            if (editor.isDestroyed) return;
+            const blocks = Array.from(editor.view.dom.children).filter(
+                (child) => child.tagName !== 'BR' && !child.dataset?.pageGutter
+            );
+            const heights = blocks.map((block) => {
+                const style = window.getComputedStyle(block);
+                const marginTop = Number.parseFloat(style.marginTop) || 0;
+                const marginBottom = Number.parseFloat(style.marginBottom) || 0;
+                return block.getBoundingClientRect().height + marginTop + marginBottom;
+            });
+            const breakIndexes = planPageBreaks(heights, contentHeight);
+            const positions = breakIndexes
+                .map((index) => {
+                    try {
+                        return editor.view.posAtDOM(blocks[index], 0);
+                    } catch {
+                        return null;
+                    }
+                })
+                .filter((pos) => typeof pos === 'number');
+            setPageCount(breakIndexes.length + 1);
+            setPageGutters(editor, positions);
+        };
+
+        const schedule = () => {
+            if (frame) return;
+            frame = window.requestAnimationFrame(measure);
+        };
+
+        schedule();
+        editor.on('update', schedule);
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+        observer?.observe(editor.view.dom);
+        window.addEventListener('resize', schedule);
+
+        return () => {
+            window.cancelAnimationFrame(frame);
+            editor.off('update', schedule);
+            observer?.disconnect();
+            window.removeEventListener('resize', schedule);
+        };
+    }, [editor, meta.page, meta.orientation, meta.margin]);
 
     const buildStoredContent = useCallback(() => {
         if (!editorRef.current || editorRef.current.isDestroyed) return null;
@@ -460,7 +516,6 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         [documents, activeId]
     );
 
-
     const persistMetaPatch = useCallback(async (id, patch) => {
         const parsed = parseDocumentContent(documentsRef.current.find((doc) => String(doc.id) === String(id))?.content);
         const nextMeta = sanitizeDocMeta({ ...parsed.meta, ...patch });
@@ -556,7 +611,10 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         setMeta(parsed.meta);
         if (editorRef.current) {
             applyingRef.current = true;
-            editorRef.current.chain().setContent(parsed.body || '<p></p>', { emitUpdate: false }).run();
+            editorRef.current
+                .chain()
+                .setContent(parsed.body || '<p></p>', { emitUpdate: false })
+                .run();
             applyingRef.current = false;
         }
         markDirty();
@@ -806,14 +864,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
     const words = editor && !editor.isDestroyed ? (editor.storage.characterCount.words() ?? 0) : 0;
     const characters = editor && !editor.isDestroyed ? (editor.storage.characterCount.characters() ?? 0) : 0;
     const breaks = editor && !editor.isDestroyed ? countPageBreaks(editor.getHTML()) : 0;
-    const pages =
-        editor && !editor.isDestroyed
-            ? estimatePages({
-                  scrollHeight: editor.view?.dom?.scrollHeight || dims.contentHeight,
-                  pageContentHeight: dims.contentHeight,
-                  breaks
-              })
-            : 1;
+    const pages = Math.max(1, pageCount, breaks + 1);
     const saveLabel =
         saveState === 'saving'
             ? 'Saving…'
@@ -921,6 +972,19 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-charbar button { background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 6px; font-size: 0.85rem; padding: 0.25rem 0.45rem; cursor: pointer; }
                 .wd-page-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 1.25rem 1rem 3rem; background: color-mix(in srgb, var(--bg-secondary) 60%, var(--bg-primary)); }
                 .wd-page { background: #ffffff; color: #161616; margin: 0 auto; box-shadow: 0 6px 24px rgba(0,0,0,0.35); }
+                .wd-page-gutter { display: flex; align-items: center; justify-content: flex-end; height: 32px; margin: 0 calc(var(--wd-margin, 0px) * -1); padding: 0 14px; background: #dfe3e8; border-top: 1px solid #c6ccd4; border-bottom: 1px solid #c6ccd4; }
+                .wd-page-gutter span { font-family: sans-serif; font-size: 9pt; color: #6b7280; }
+                .wd-image-node { position: relative; display: block; margin: 0.6em 0; line-height: 0; }
+                .wd-image-node .wd-image { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+                .wd-image-node[data-align="left"] .wd-image { margin-left: 0; margin-right: auto; }
+                .wd-image-node[data-align="right"] .wd-image { margin-left: auto; margin-right: 0; }
+                .wd-image-node.selected .wd-image { outline: 1.5px solid #2563eb; outline-offset: 2px; }
+                .wd-image-handle { position: absolute; right: 3px; bottom: 3px; width: 13px; height: 13px; border-radius: 3px; background: #ffffff; border: 2px solid #2563eb; cursor: nwse-resize; opacity: 0; transition: opacity 0.15s; }
+                .wd-image-node:hover .wd-image-handle, .wd-image-node.selected .wd-image-handle, .wd-image-node.resizing .wd-image-handle { opacity: 1; }
+                .wd-image-tools { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); display: none; gap: 1px; padding: 2px; background: #ffffff; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.18); line-height: 0; }
+                .wd-image-node.selected .wd-image-tools { display: inline-flex; }
+                .wd-image-tools button { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; border: none; border-radius: 4px; background: transparent; color: #374151; cursor: pointer; }
+                .wd-image-tools button:hover { background: #e5e7eb; }
                 .wd-outline { flex: 1; min-height: 0; overflow-y: auto; padding: 0.75rem; }
                 .wd-outline h4 { margin: 0 0 0.45rem; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); }
                 .wd-outline-item { display: block; width: 100%; text-align: left; background: transparent; border: none; color: var(--text-secondary); font-size: 0.76rem; padding: 0.28rem 0.4rem; border-radius: 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -935,6 +999,10 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                     .wd-prose .ProseMirror { min-height: 0 !important; }
                     .wd-page-break { break-after: page; border-top: none; }
                     .wd-page-break::after { content: none; }
+                    .wd-page-gutter { height: 0 !important; margin: 0 !important; padding: 0 !important; border: none !important; background: none !important; break-after: page; break-inside: avoid; }
+                    .wd-page-gutter span { display: none; }
+                    .wd-image-handle, .wd-image-tools { display: none !important; }
+                    .wd-image-node .wd-image { outline: none !important; }
                 }
                 .wd-prose { outline: none; font-family: Georgia, 'Times New Roman', serif; font-size: 12pt; line-height: 1.6; min-height: 100%; }
                 .wd-prose p { margin: 0 0 0.6em; }
@@ -1636,9 +1704,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                                             minHeight: dims.height,
                                             maxWidth: '100%',
                                             padding: dims.margin,
-                                            backgroundImage: `linear-gradient(to bottom, transparent ${dims.height - 1}px, #9ca3af ${dims.height - 1}px, #9ca3af ${dims.height}px)`,
-                                            backgroundSize: `100% ${dims.height}px`,
-                                            backgroundRepeat: 'repeat-y'
+                                            '--wd-margin': `${dims.margin}px`
                                         }}
                                     >
                                         <EditorContent editor={editor} className="wd-prose" />

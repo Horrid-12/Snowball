@@ -13,12 +13,18 @@ export const collectWikilinkDecorations = (doc, resolveExists) => {
         for (let match = WIKILINK_REGEX.exec(node.text); match; match = WIKILINK_REGEX.exec(node.text)) {
             const title = match[1].trim();
             if (!title) continue;
+            const section = (match[2] || '').trim();
             const exists = resolveExists ? resolveExists(title) : true;
             decorations.push(
                 Decoration.inline(pos + match.index, pos + match.index + match[0].length, {
                     class: exists ? 'nb-wikilink' : 'nb-wikilink nb-wikilink-missing',
                     'data-wikilink': title,
-                    title: exists ? `Open ${title}` : `${title} does not exist yet`
+                    'data-wikilink-section': section,
+                    title: exists
+                        ? section
+                            ? `Open ${title} → ${section}`
+                            : `Open ${title}`
+                        : `${title} does not exist yet`
                 })
             );
         }

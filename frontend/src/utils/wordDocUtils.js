@@ -82,4 +82,24 @@ export const estimatePages = ({ scrollHeight = 0, pageContentHeight = 1, breaks 
     return Math.max(1, breaks + 1, byHeight || 1);
 };
 
+/**
+ * Decide which top-level blocks start a new page. A block that does not fit in
+ * the remaining space moves to the next page as a whole, so no line is ever cut
+ * by a page boundary. Returns the indices of the blocks that start a page.
+ */
+export const planPageBreaks = (blockHeights = [], contentHeight = 1) => {
+    const limit = Math.max(1, Number(contentHeight) || 1);
+    const breaks = [];
+    let used = 0;
+    (blockHeights || []).forEach((raw, index) => {
+        const height = Math.max(0, Number(raw) || 0);
+        if (used > 0 && used + height > limit) {
+            breaks.push(index);
+            used = 0;
+        }
+        used += height;
+    });
+    return breaks;
+};
+
 export const readingMinutes = (words = 0) => Math.max(1, Math.ceil(Number(words || 0) / 200));
