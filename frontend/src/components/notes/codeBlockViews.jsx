@@ -90,6 +90,8 @@ const SourceEditor = ({ initialValue, rows, mono = true, onSave, onCancel }) => 
     const stop = (event) => event.stopPropagation();
 
     return (
+        // biome-ignore lint/a11y/noStaticElementInteractions: node view forwards events to its textarea and keeps ProseMirror from stealing them
+        // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same, event forwarding only
         <div className="nb-rich-block-editor" onMouseDown={stop} onKeyDown={stop}>
             <textarea
                 ref={ref}
@@ -171,6 +173,8 @@ const MathBlockView = ({ node, editor, getPos, selected }) => {
     return (
         <NodeViewWrapper className={selected ? 'nb-math-block selected' : 'nb-math-block'} data-language="math">
             {html ? (
+                // biome-ignore lint/a11y/noStaticElementInteractions: double-click enters the node's edit mode (keyboard users reach it through the editor)
+                // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same, double-click only
                 <div
                     className="nb-math-rendered"
                     dangerouslySetInnerHTML={{ __html: html }}
@@ -242,6 +246,8 @@ const MermaidBlockView = ({ node, editor, getPos, selected }) => {
                     <pre>{source}</pre>
                 </div>
             ) : svg ? (
+                // biome-ignore lint/a11y/noStaticElementInteractions: double-click enters the diagram's edit mode
+                // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same, double-click only
                 <div
                     className="nb-mermaid-rendered"
                     dangerouslySetInnerHTML={{
@@ -372,6 +378,7 @@ const InlineMathView = ({ node, updateAttributes }) => {
         return (
             <span className="nb-inline-math editing" contentEditable={false}>
                 <input
+                    // biome-ignore lint/a11y/noAutofocus: edit mode is entered by double-clicking the formula
                     autoFocus
                     value={draft}
                     aria-label="Edit math"
@@ -396,6 +403,8 @@ const InlineMathView = ({ node, updateAttributes }) => {
     }
 
     return (
+        // biome-ignore lint/a11y/noStaticElementInteractions: double-click enters edit mode; the editor supplies keyboard access
+        // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same, double-click only
         <span
             className="nb-inline-math"
             title={latex}

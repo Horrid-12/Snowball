@@ -172,13 +172,13 @@ const NotesGraph = ({ notes, focusNote, onOpen, onClose }) => {
                                 const dimmed = needle && !compareText(node.title).includes(needle);
                                 const radius = 7 + Math.min(9, node.degree * 2);
                                 return (
+                                    // biome-ignore lint/a11y/useSemanticElements: SVG graph nodes cannot be <button> elements.
                                     <g
                                         key={node.id}
                                         data-node
                                         transform={`translate(${point.x} ${point.y})`}
                                         className={`nb-graph-node${isFocus ? ' focus' : ''}${dimmed ? ' dimmed' : ''}`}
                                         onClick={() => onOpen(node.id)}
-                                        // biome-ignore lint/a11y/useSemanticElements: SVG graph nodes cannot be <button> elements.
                                         role="button"
                                         tabIndex={0}
                                         onKeyDown={(event) => {

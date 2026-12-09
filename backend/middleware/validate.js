@@ -158,6 +158,16 @@ export const schemas = {
         // still caps bodies at 20 MB.
         content: z.string().max(4000000, 'Content must be at most 4000000 characters').optional().default('')
     }),
+    noteVersion: z.object({
+        id: z.string().min(1, 'id is required').max(100, 'id must be at most 100 characters'),
+        note_id: z.string().min(1, 'note_id is required').max(100, 'note_id must be at most 100 characters'),
+        title: z.string().max(500, 'Title must be at most 500 characters').optional().default(''),
+        content: z
+            .string()
+            .min(1, 'Content is required')
+            .max(4000000, 'Content must be at most 4000000 characters'),
+        created_at: z.string().optional()
+    }),
     friendRequest: z.object({
         userId: z.union([
             z.number().int().positive('Invalid userId'),

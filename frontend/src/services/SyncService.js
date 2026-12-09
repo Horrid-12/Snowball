@@ -1,5 +1,6 @@
 import { clearNoteDeletionMark, db, setOutboxFlushHandler } from '../db/db';
 import { apiFetch, hasPersistedSession } from '../utils/apiClient';
+import { classifySyncResult, nextRetryDelay, parseRetryAfter, SYNC_RETRY_BASE_MS } from '../utils/syncPolicy';
 
 let Network = null;
 
@@ -29,8 +30,7 @@ class SyncService {
     constructor() {
         this.isSyncing = false;
         this.syncDebounceTimer = null;
-        this.serverRetryDelay = 15000;
-        this.maxServerRetryDelay = 5 * 60 * 1000;
+        this.serverRetryDelay = SYNC_RETRY_BASE_MS;
         setOutboxFlushHandler(() => this.debouncedSync(500));
         this.init();
     }
@@ -103,12 +103,16 @@ class SyncService {
                         body: mutation.body ? JSON.stringify(mutation.body) : null
                     });
 
-                    const noteDeleteMissingRemotely = mutation.type === 'notes_delete' && response.status === 404;
+                    const outcome = classifySyncResult({
+                        ok: response.ok,
+                        status: response.status,
+                        type: mutation.type
+                    });
 
-                    if (response.ok || noteDeleteMissingRemotely) {
+                    if (outcome.action === 'done') {
                         // A successful write means the server recovered — reset
                         // the 5xx backoff so the next hiccup retries promptly.
-                        this.serverRetryDelay = 15000;
+                        this.serverRetryDelay = SYNC_RETRY_BASE_MS;
                         let data = {};
                         if (response.status !== 204 && response.status !== 404) {
                             try {
@@ -151,23 +155,24 @@ class SyncService {
                         window.dispatchEvent(
                             new CustomEvent('snowball-sync-complete', { detail: { type: mutation.type } })
                         );
-                    } else if (response.status === 401 || response.status === 403) {
-                        // Auth issue - stop syncing for now
-                        console.warn('Sync stopped due to auth error');
+                    } else if (outcome.action === 'stop') {
+                        if (outcome.reason === 'auth') {
+                            // Auth issue - stop syncing for now
+                            console.warn('Sync stopped due to auth error');
+                        } else {
+                            // Payload too large - keep the entry so the user can shrink it
+                            console.error('Payload too large, sync stopped.');
+                        }
                         break;
-                    } else if (response.status === 413) {
-                        // Payload too large - stop syncing and keep in outbox for user to reduce size
-                        console.error('Payload too large, sync stopped.');
-                        break;
-                    } else if (response.status === 429) {
+                    } else if (outcome.action === 'retry' && outcome.reason === 'rate-limit') {
                         // Rate limited — keep the entry (never discard) and back off.
                         // Discarding here would destroy queued data during bulk replays
                         // (the backend allows 100 req/15 min per path).
-                        const retryAfterSeconds = Number(response.headers.get('Retry-After')) || 60;
-                        console.warn(`Rate limited during sync, retrying in ${retryAfterSeconds}s`);
-                        this.debouncedSync(retryAfterSeconds * 1000);
+                        const retryAfterMs = parseRetryAfter(response.headers.get('Retry-After'));
+                        console.warn(`Rate limited during sync, retrying in ${Math.round(retryAfterMs / 1000)}s`);
+                        this.debouncedSync(retryAfterMs);
                         break;
-                    } else if (response.status >= 500) {
+                    } else if (outcome.action === 'retry') {
                         // Server error — keep the mutation queued and retry with
                         // backoff (15s doubling up to 5min). Without a scheduled
                         // retry the "will retry" message was a lie: the queue only
@@ -176,7 +181,7 @@ class SyncService {
                             `Server error during sync, retrying in ${Math.round(this.serverRetryDelay / 1000)}s`
                         );
                         this.debouncedSync(this.serverRetryDelay);
-                        this.serverRetryDelay = Math.min(this.serverRetryDelay * 2, this.maxServerRetryDelay);
+                        this.serverRetryDelay = nextRetryDelay(this.serverRetryDelay);
                         break;
                     } else {
                         // Bad request or something else - discard to avoid blocking

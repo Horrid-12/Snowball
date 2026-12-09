@@ -1,11 +1,33 @@
+// Version snapshots for notes/documents. Local-first (Dexie) with best-effort
+// cloud sync so history is available across devices; one snapshot per save
+// commit at most every MIN_INTERVAL_MS, capped per item.
+
 import { db } from '../db/db.js';
+import { apiFetch } from '../utils/apiClient.js';
+import { fromCloudVersion, mergeVersions, VERSION_LIMIT } from '../utils/versionMerge.js';
 
-// Local-only version snapshots for notes/documents. One snapshot per save
-// commit at most every MIN_INTERVAL_MS (and never for unchanged content),
-// capped per item. Versions are not synced to the cloud in this iteration.
-
-const MAX_PER_ITEM = 20;
 const MIN_INTERVAL_MS = 5 * 60 * 1000;
+
+const newVersionId = () =>
+    globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+const pushVersion = async ({ versionId, itemId, title, content, createdAt }) => {
+    try {
+        await apiFetch('/api/versions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: versionId,
+                note_id: itemId,
+                title: title || '',
+                content,
+                created_at: new Date(createdAt).toISOString()
+            })
+        });
+    } catch {
+        // Offline or signed out: the snapshot stays local and is unaffected.
+    }
+};
 
 export const recordVersion = async (itemId, title, content) => {
     try {
@@ -18,10 +40,12 @@ export const recordVersion = async (itemId, title, content) => {
         if (last && last.content === content) return;
         if (last && now - last.createdAt < MIN_INTERVAL_MS) return;
 
-        await db.versions.add({ itemId: id, title: title || '', content, createdAt: now });
+        const versionId = newVersionId();
+        await db.versions.add({ versionId, itemId: id, title: title || '', content, createdAt: now });
+        void pushVersion({ versionId, itemId: id, title: title || '', content, createdAt: now });
 
-        if (existing.length >= MAX_PER_ITEM) {
-            const excess = existing.slice(MAX_PER_ITEM - 1).map((entry) => entry.id);
+        if (existing.length >= VERSION_LIMIT) {
+            const excess = existing.slice(VERSION_LIMIT - 1).map((entry) => entry.id);
             if (excess.length > 0) await db.versions.bulkDelete(excess);
         }
     } catch {
@@ -30,18 +54,40 @@ export const recordVersion = async (itemId, title, content) => {
 };
 
 export const listVersions = async (itemId) => {
+    const id = String(itemId);
+    let local = [];
     try {
-        const rows = await db.versions.where('itemId').equals(String(itemId)).toArray();
-        return rows.sort((a, b) => b.createdAt - a.createdAt);
+        local = await db.versions.where('itemId').equals(id).toArray();
     } catch {
-        return [];
+        local = [];
     }
+
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        try {
+            const response = await apiFetch(`/api/versions?note_id=${encodeURIComponent(id)}`);
+            if (response.ok) {
+                const rows = await response.json();
+                const cloud = Array.isArray(rows) ? rows.map(fromCloudVersion) : [];
+                return mergeVersions(local, cloud);
+            }
+        } catch {
+            // Offline or signed out: fall back to local history.
+        }
+    }
+
+    return mergeVersions(local, []);
 };
 
 export const deleteVersionsForItem = async (itemId) => {
+    const id = String(itemId);
     try {
-        await db.versions.where('itemId').equals(String(itemId)).delete();
+        await db.versions.where('itemId').equals(id).delete();
     } catch {
         // best-effort cleanup
+    }
+    try {
+        await apiFetch(`/api/versions?note_id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    } catch {
+        // Offline: the cloud copies are trimmed server-side on the next insert.
     }
 };

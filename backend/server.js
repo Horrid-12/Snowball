@@ -19,6 +19,8 @@ import authProviderRoutes from './routes/authProviders.js';
 import habitRoutes from './routes/habits.js';
 import youtubeRoutes from './routes/youtube.js';
 import notesRoutes from './routes/notes.js';
+import versionsRoutes from './routes/versions.js';
+import attachmentsRoutes from './routes/attachments.js';
 import friendRoutes from './routes/friends.js';
 import timerRoutes from './routes/timer.js';
 import calendarRoutes from './routes/calendar.js';

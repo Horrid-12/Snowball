@@ -156,6 +156,7 @@ const NotesSidebar = ({
                                 setRenamingFolder(null);
                             }
                         }}
+                        // biome-ignore lint/a11y/noAutofocus: rename input mounted by the rename click
                         autoFocus
                         aria-label="Folder path"
                     />
@@ -323,6 +324,7 @@ const NotesSidebar = ({
                                                         setRenamingTag(null);
                                                     }
                                                 }}
+                                                // biome-ignore lint/a11y/noAutofocus: rename input mounted by the rename click
                                                 autoFocus
                                                 aria-label="Tag name"
                                             />
@@ -383,14 +385,18 @@ const NotesSidebar = ({
                                     <div
                                         key={note.id}
                                         className={`nb-note-item${String(note.id) === String(activeId) ? ' active' : ''}`}
-                                        draggable
-                                        onDragStart={(event) => {
-                                            event.dataTransfer.setData('text/snowball-note-id', String(note.id));
-                                            event.dataTransfer.effectAllowed = 'copy';
-                                        }}
-                                        title="Drag onto a folder to add it"
                                     >
-                                        <button type="button" className="nb-note-open" onClick={() => onOpen(note.id)}>
+                                        <button
+                                            type="button"
+                                            className="nb-note-open"
+                                            onClick={() => onOpen(note.id)}
+                                            draggable
+                                            onDragStart={(event) => {
+                                                event.dataTransfer.setData('text/snowball-note-id', String(note.id));
+                                                event.dataTransfer.effectAllowed = 'copy';
+                                            }}
+                                            title="Drag onto a folder to add it"
+                                        >
                                             <span className="nb-note-title">
                                                 {meta.kind === 'document' && (
                                                     <FileText size={12} className="nb-doc-icon" />

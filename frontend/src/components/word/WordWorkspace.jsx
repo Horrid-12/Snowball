@@ -56,6 +56,7 @@ import { WordImage } from './wordImage.js';
 import 'katex/dist/katex.min.css';
 
 import { useOnline } from '../../context/OnlineContext.jsx';
+import { resolveImageSource } from '../../services/attachments.js';
 import { migrateLocalDocuments } from '../../services/documentsStorage.js';
 import {
     fetchCloudNotes as fetchCloudDocuments,
@@ -79,7 +80,6 @@ import { Callout, CodeHighlight, InlineMath, RichCodeBlock } from '../notes/code
 const NotesWorkspaceLazy = lazy(() => import('../notes/NotesWorkspace.jsx'));
 
 const AUTOSAVE_MS = 1100;
-const MAX_IMAGE_BYTES = 480 * 1024;
 
 const escapeHtml = (value) =>
     String(value || '').replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]);
@@ -305,6 +305,11 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
             if (editorRef.current === editor) editorRef.current = null;
         };
     }, [editor]);
+
+    useEffect(() => {
+        if (!historyOpen) return;
+        document.getElementById('wd-history-close')?.focus();
+    }, [historyOpen]);
 
     // ---------------------------------------------------------------- pagination
     // Page gaps are measured from the rendered blocks, so every page break sits
@@ -634,18 +639,18 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = 'image/*';
-        input.onchange = (event) => {
+        input.onchange = async (event) => {
             const file = event.target.files?.[0];
             if (!file) return;
-            if (file.size > MAX_IMAGE_BYTES) {
-                showNotice('Image is larger than 480 KB. Resize it before inserting.');
-                return;
+            try {
+                const src = await resolveImageSource(file, activeIdRef.current);
+                if (!editorRef.current || editorRef.current.isDestroyed) return;
+                editorRef.current.chain().focus().setImage({ src }).run();
+                markDirty();
+                scheduleSave();
+            } catch (error) {
+                showNotice(error?.message || 'Could not insert the image.');
             }
-            const reader = new FileReader();
-            reader.onload = (loadEvent) => {
-                editorRef.current?.chain().focus().setImage({ src: loadEvent.target.result }).run();
-            };
-            reader.readAsDataURL(file);
         };
         input.click();
     };
@@ -1722,12 +1727,25 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 )}
 
                 {historyOpen && (
-                    <div className="wd-modal" role="dialog" aria-modal="true" aria-label="Version history">
+                    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the dialog handles Escape and focus moves to its close button
+                    <div
+                        className="wd-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Version history"
+                        onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                                event.stopPropagation();
+                                setHistoryOpen(false);
+                            }
+                        }}
+                    >
                         <div className="wd-modal-card">
                             <header>
                                 <h3>Version history</h3>
                                 <button
                                     type="button"
+                                    id="wd-history-close"
                                     className="wd-icon-btn"
                                     onClick={() => setHistoryOpen(false)}
                                     aria-label="Close version history"
@@ -1738,7 +1756,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                             {historyVersions.length === 0 ? (
                                 <p className="wd-side-empty">
                                     No saved versions yet. Versions are captured automatically while you edit (at most
-                                    one every 5 minutes, kept on this device).
+                                    one every 5 minutes, kept on this device and synced to your account).
                                 </p>
                             ) : (
                                 <div className="wd-version-list">

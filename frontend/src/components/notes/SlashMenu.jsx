@@ -237,6 +237,7 @@ const SlashMenu = ({ position, onSelect, onClose }) => {
             }}
         >
             <input
+                // biome-ignore lint/a11y/noAutofocus: the slash menu opens right after typing /
                 autoFocus
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}

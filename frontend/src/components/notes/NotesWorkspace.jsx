@@ -58,6 +58,7 @@ import 'katex/dist/katex.min.css';
 
 import { useOnline } from '../../context/OnlineContext.jsx';
 import { db } from '../../db/db.js';
+import { resolveImageSource } from '../../services/attachments.js';
 import { migrateLocalDocuments } from '../../services/documentsStorage.js';
 import {
     deleteNoteForever,
@@ -106,8 +107,6 @@ import SlashMenu from './SlashMenu.jsx';
 import { WikilinkExtension } from './wikilink.js';
 
 const AUTOSAVE_MS = 1100;
-// Base64 inflates by ~33%, so keep images well under the API's 1 MB content cap.
-const MAX_IMAGE_BYTES = 480 * 1024;
 
 const EMPTY_LOCK_FORM = { password: '', confirm: '', biometric: false, busy: false, error: '' };
 
@@ -1003,6 +1002,11 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     }, [title]);
 
     useEffect(() => {
+        if (!historyOpen) return;
+        document.getElementById('nb-history-close')?.focus();
+    }, [historyOpen]);
+
+    useEffect(() => {
         metaRef.current = meta;
     }, [meta]);
 
@@ -1382,18 +1386,18 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = 'image/*';
-        input.onchange = (event) => {
+        input.onchange = async (event) => {
             const file = event.target.files?.[0];
             if (!file) return;
-            if (file.size > MAX_IMAGE_BYTES) {
-                showNotice('Image is larger than 480 KB. Resize it before inserting.');
-                return;
+            try {
+                const src = await resolveImageSource(file, activeIdRef.current);
+                if (!editorRef.current || editorRef.current.isDestroyed) return;
+                editorRef.current.chain().focus().setImage({ src }).run();
+                markDirty();
+                scheduleSave();
+            } catch (error) {
+                showNotice(error?.message || 'Could not insert the image.');
             }
-            const reader = new FileReader();
-            reader.onload = (loadEvent) => {
-                editorRef.current?.chain().focus().setImage({ src: loadEvent.target.result }).run();
-            };
-            reader.readAsDataURL(file);
         };
         input.click();
     }
@@ -2045,6 +2049,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                                         value={unlockPassword}
                                         onChange={(event) => setUnlockPassword(event.target.value)}
                                         placeholder="Note password"
+                                        // biome-ignore lint/a11y/noAutofocus: unlock modal opens on user action
                                         autoFocus
                                     />
                                     {unlockError && <span className="nb-error">{unlockError}</span>}
@@ -2333,6 +2338,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                                             onChange={(event) => setFindQuery(event.target.value)}
                                             placeholder="Find"
                                             aria-label="Find text"
+                                            // biome-ignore lint/a11y/noAutofocus: find bar opens on Ctrl+F
                                             autoFocus
                                         />
                                         <input
@@ -2369,6 +2375,9 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                                             aria-label="Markdown source"
                                         />
                                     ) : (
+                                        // biome-ignore lint/a11y/useKeyWithClickEvents: clicks are delegated from the ProseMirror editor, which owns keyboard navigation
+                                        // biome-ignore lint/a11y/noStaticElementInteractions: this wrapper only delegates wikilink clicks from the editor
+                                        // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same, delegation only
                                         <div
                                             className="nb-editor"
                                             onClick={(event) => {
@@ -2643,6 +2652,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                     }}
                 >
                     <input
+                        // biome-ignore lint/a11y/noAutofocus: wikilink menu opens right after typing [[
                         autoFocus
                         value={wikilinkQuery}
                         onChange={(event) => setWikilinkQuery(event.target.value)}
@@ -2763,12 +2773,25 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
             )}
 
             {historyOpen && (
-                <div className="nb-modal" role="dialog" aria-modal="true" aria-label="Version history">
+                // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the dialog handles Escape and focus moves to its close button
+                <div
+                    className="nb-modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Version history"
+                    onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                            event.stopPropagation();
+                            setHistoryOpen(false);
+                        }
+                    }}
+                >
                     <div className="nb-modal-card">
                         <header>
                             <h3>Version history</h3>
                             <button
                                 type="button"
+                                id="nb-history-close"
                                 className="nb-icon-btn"
                                 onClick={() => setHistoryOpen(false)}
                                 aria-label="Close version history"
@@ -2779,7 +2802,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                         {historyVersions.length === 0 ? (
                             <p className="nb-side-empty">
                                 No saved versions yet. Versions are captured automatically while you edit (at most one
-                                every 5 minutes, kept on this device).
+                                every 5 minutes, kept on this device and synced to your account).
                             </p>
                         ) : (
                             <div className="nb-version-list">
@@ -2855,6 +2878,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                             value={lockForm.password}
                             onChange={(event) => setLockForm({ ...lockForm, password: event.target.value })}
                             placeholder="Password"
+                            // biome-ignore lint/a11y/noAutofocus: lock modal opens on user action
                             autoFocus
                         />
                         <input
@@ -2907,6 +2931,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                             value={removePassword}
                             onChange={(event) => setRemovePassword(event.target.value)}
                             placeholder="Note password"
+                            // biome-ignore lint/a11y/noAutofocus: remove-lock modal opens on user action
                             autoFocus
                         />
                         {lockForm.error && <span className="nb-error">{lockForm.error}</span>}
