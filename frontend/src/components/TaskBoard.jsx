@@ -3,25 +3,14 @@ import { Calendar, Clock, CheckCircle2, Circle, GripVertical, Pin, Lock, Repeat,
 import { Reorder, useDragControls } from 'framer-motion';
 import { getTagColor, loadTagColors, normalizeHexColor, parseTags, saveTagColors } from '../utils/tagColors.js';
 import TagColorInput from './TagColorInput.jsx';
+import { addRecurrencePeriod, getLocalTodayKey, resolveRecurringTask } from '../utils/taskRecurrence.js';
 
 const getNextOccurrence = (dateStr, recurring) => {
-    if (!dateStr || !recurring || recurring === 'none') return '';
-    const parts = dateStr.split('T')[0].split('-');
+    const nextKey = addRecurrencePeriod(String(dateStr || '').split(' ')[0].split('T')[0], recurring);
+    if (!nextKey) return '';
+    const parts = nextKey.split('-');
     const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-    if (Number.isNaN(d.getTime())) return '';
-    if (recurring === 'daily') {
-        d.setDate(d.getDate() + 1);
-    } else if (recurring === 'weekly') {
-        d.setDate(d.getDate() + 7);
-    } else if (recurring === 'monthly') {
-        d.setMonth(d.getMonth() + 1);
-    } else if (recurring.startsWith('custom:')) {
-        const n = parseInt(recurring.split(':')[1], 10) || 1;
-        d.setDate(d.getDate() + n);
-    } else {
-        return '';
-    }
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -109,6 +98,9 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
         };
     }, []);
 
+    // Past-dated recurring tasks display on their next occurrence, not the last.
+    const resolvedTasks = (tasks || []).map((t) => resolveRecurringTask(t, getLocalTodayKey()));
+
     const handleReorder = (newOrder) => {
         // Optimistic update
         const reordered = newOrder.map((task, index) => ({ ...task, position: index }));
@@ -131,13 +123,13 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
 
     const handleClearCompletedInternal = () => {
         if (!window.confirm("Are you sure you want to clear all completed tasks?")) return;
-        const completedTasks = tasks.filter(t => t.tasksCompleted >= t.tasksAllocated && t.tasksAllocated > 0 && !t.isSticky && (!t.recurring || t.recurring === 'none'));
+        const completedTasks = resolvedTasks.filter(t => t.tasksCompleted >= t.tasksAllocated && t.tasksAllocated > 0 && !t.isSticky && (!t.recurring || t.recurring === 'none'));
         completedTasks.forEach((t) => {
             onTaskDelete(t.id);
         });
     };
 
-    if (!tasks || tasks.length === 0) {
+    if (!resolvedTasks || resolvedTasks.length === 0) {
         return (
             <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
                 <p>No tasks yet. Create one above!</p>
@@ -145,7 +137,7 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
         );
     }
 
-    const extractedTags = tasks.flatMap(t => (t.tags || '').split(',').map(tag => tag.trim()).filter(Boolean));
+    const extractedTags = resolvedTasks.flatMap(t => (t.tags || '').split(',').map(tag => tag.trim()).filter(Boolean));
     const tagCounts = {};
     extractedTags.forEach(tag => {
         tagCounts[tag] = (tagCounts[tag] || 0) + 1;
@@ -157,8 +149,8 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
     });
 
     const filteredTasks = selectedTag
-        ? tasks.filter(t => (t.tags || '').split(',').map(tag => tag.trim()).includes(selectedTag))
-        : tasks;
+        ? resolvedTasks.filter(t => (t.tags || '').split(',').map(tag => tag.trim()).includes(selectedTag))
+        : resolvedTasks;
 
     // Manual order keeps the legacy behaviour: completed to the bottom, pinned
     // first, then priority, then drag position. Day-wise order groups by the
