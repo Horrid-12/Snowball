@@ -27,7 +27,7 @@ const chartPalette = [
     '#84cc16',
 ];
 
-const buildLast7Days = (activity, today, currentDisplayScore) => {
+const buildLast7Days = (activity, today, currentDisplayScore, todayFinalized) => {
     const days = [];
     const [year, month, day] = String(today).split('-').map(Number);
     const base = new Date(year, (month || 1) - 1, day || 1, 0, 0, 0, 0);
@@ -40,7 +40,9 @@ const buildLast7Days = (activity, today, currentDisplayScore) => {
         days.push({
             key,
             label: currentDay.toLocaleDateString(undefined, { weekday: 'short' }),
-            score: key === today ? currentDisplayScore : (activity[key] || 0),
+            score: key === today
+                ? (todayFinalized ? (activity[key] || 0) : currentDisplayScore)
+                : (activity[key] || 0),
         });
     }
 
@@ -794,6 +796,7 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
     const isOnline = useOnline();
     const { heatmapRefreshKey, globalHabits } = useAppContext();
     const [activity, setActivity] = useState({});
+    const [todayFinalized, setTodayFinalized] = useState(false);
     const [archivedTasks, setArchivedTasks] = useState([]);
     const [habitLogs, setHabitLogs] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -816,12 +819,16 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
 
     const fetchActivity = async () => {
         try {
-            const [cachedHistory, cachedArchived, cachedHabitLogs] = await Promise.all([
+            const [cachedHistory, cachedFinalized, cachedArchived, cachedHabitLogs] = await Promise.all([
                 db.heatmap.get('history'),
+                db.heatmap.get('todayFinalized'),
                 db.heatmap.get('archivedTasks'),
                 db.heatmap.get('habitLogs')
             ]);
             if (cachedHistory) setActivity(cachedHistory.data);
+            if (cachedFinalized?.data?.date === today) {
+                setTodayFinalized(Boolean(cachedFinalized.data.isFinal));
+            }
             if (cachedArchived) setArchivedTasks(Array.isArray(cachedArchived.data) ? cachedArchived.data : []);
             if (cachedHabitLogs) setHabitLogs(Array.isArray(cachedHabitLogs.data) ? cachedHabitLogs.data : []);
             if (cachedHistory || cachedArchived || cachedHabitLogs) {
@@ -837,12 +844,16 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
                 apiFetch('/api/activity/heatmap').then(async (res) => {
                     if (res.ok) {
                         const data = await res.json();
-                        const map = data.reduce((acc, curr) => {
+                        const rows = Array.isArray(data) ? data : [];
+                        const map = rows.reduce((acc, curr) => {
                             acc[curr.date] = curr.totalScore;
                             return acc;
                         }, {});
+                        const isFinal = Boolean(rows.find((row) => row.date === today)?.isFinal);
                         setActivity(map);
+                        setTodayFinalized(isFinal);
                         await db.heatmap.put({ id: 'history', data: map });
+                        await db.heatmap.put({ id: 'todayFinalized', data: { date: today, isFinal } });
                     }
                 }).catch(() => {}),
 
@@ -946,8 +957,8 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
     }, [archivedTasks, tasks]);
 
     const last7Days = useMemo(
-        () => buildLast7Days(activity, today, currentDisplayScore),
-        [activity, currentDisplayScore, today]
+        () => buildLast7Days(activity, today, currentDisplayScore, todayFinalized),
+        [activity, currentDisplayScore, today, todayFinalized]
     );
 
     const tagFilteredTasks = useMemo(() => {

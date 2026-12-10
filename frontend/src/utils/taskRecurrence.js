@@ -94,15 +94,29 @@ export const getNextOccurrenceOnOrAfter = (dateKey, recurring, todayKey) => {
 const isTaskComplete = (task) =>
     Number(task?.tasksAllocated || 0) > 0 && Number(task?.tasksCompleted || 0) >= Number(task.tasksAllocated);
 
-// Display-only roll-forward: a recurring task whose stored date is in the
-// past is shown on its next occurrence instead of the last one. A completed
-// occurrence starts fresh (counters/hours reset); an incomplete one keeps
-// its progress. Returns the original task untouched when no roll applies,
-// so any later edit/toggle persists the resolved date.
+const addOneDayKey = (dateKey) => {
+    const parsed = parseDayKey(dateKey);
+    if (!parsed) return null;
+    const next = fromUtcDays(toUtcDays(parsed) + 1);
+    return formatDayKey(next.y, next.m, next.d);
+};
+
+// Display-only roll-forward: a recurring task is shown on its next
+// occurrence instead of the last one. Incomplete tasks roll once their date
+// is in the past (keeping progress); a completed occurrence always rolls to
+// the following occurrence — even when completed today or ahead of its
+// date — and starts fresh (counters/hours reset). Returns the original
+// task untouched when no roll applies, so any later edit/toggle persists
+// the resolved date.
 export const resolveRecurringTask = (task, todayKey = getLocalTodayKey()) => {
     const recurring = task?.recurring;
     if (!recurring || recurring === 'none' || !task.date) return task;
-    const effectiveKey = getNextOccurrenceOnOrAfter(task.date, recurring, todayKey);
+    let boundKey = todayKey;
+    if (isTaskComplete(task)) {
+        const afterStored = addOneDayKey(task.date);
+        if (afterStored && afterStored > boundKey) boundKey = afterStored;
+    }
+    const effectiveKey = getNextOccurrenceOnOrAfter(task.date, recurring, boundKey);
     if (!effectiveKey) return task;
     const storedKey = String(task.date).slice(0, 10);
     if (effectiveKey === storedKey) return task;

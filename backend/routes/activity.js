@@ -6,7 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 // All queries in this router are explicitly scoped to req.user.id.
 const getDb = () => serviceDb;
 import { getTodayWithOffset, getPastDateWithOffset } from '../utils.js';
-import { backfillDailyProductivity } from '../utils/productivityScore.js';
+import { backfillDailyProductivity, finalizeDailyProductivity } from '../utils/productivityScore.js';
 
 const router = express.Router();
 
@@ -17,18 +17,31 @@ router.get('/heatmap', async (req, res, next) => {
     try {
         const startDate = await getPastDateWithOffset(req.user.id, 365);
 
-        const { data: snapshots, error } = await getDb(req)
+        let { data: snapshots, error } = await getDb(req)
             .from('daily_productivity')
-            .select('date, score')
+            .select('date, score, is_final')
             .eq('user_id', req.user.id)
             .gte('date', startDate)
             .order('date', { ascending: true });
+
+        // Migration not applied yet: fall back to the base columns.
+        if (error && error.code === '42703') {
+            const fallback = await getDb(req)
+                .from('daily_productivity')
+                .select('date, score')
+                .eq('user_id', req.user.id)
+                .gte('date', startDate)
+                .order('date', { ascending: true });
+            snapshots = fallback.data;
+            error = fallback.error;
+        }
 
         if (error) throw error;
 
         const results = (snapshots || []).map(snapshot => ({
             date: snapshot.date,
-            totalScore: snapshot.score || 0
+            totalScore: snapshot.score || 0,
+            isFinal: Boolean(snapshot.is_final)
         }));
 
         res.json(results);
@@ -59,8 +72,53 @@ router.get('/history', async (req, res, next) => {
             hoursAllocated: snapshot.hours_allocated || 0,
             hoursTaken: snapshot.hours_taken || 0,
             habitsAllocated: snapshot.habits_allocated || 0,
-            habitsCompleted: snapshot.habits_completed || 0
+            habitsCompleted: snapshot.habits_completed || 0,
+            isFinal: Boolean(snapshot.is_final)
         })));
+    } catch (err) {
+        next(err);
+    }
+});
+
+// GET today's stored productivity snapshot (used by the header as a floor).
+router.get('/today', async (req, res, next) => {
+    try {
+        const today = await getTodayWithOffset(req.user.id);
+        let { data, error } = await getDb(req)
+            .from('daily_productivity')
+            .select('date, score, is_final')
+            .eq('user_id', req.user.id)
+            .eq('date', today)
+            .maybeSingle();
+
+        if (error && error.code === '42703') {
+            const fallback = await getDb(req)
+                .from('daily_productivity')
+                .select('date, score')
+                .eq('user_id', req.user.id)
+                .eq('date', today)
+                .maybeSingle();
+            data = fallback.data;
+            error = fallback.error;
+        }
+
+        if (error) throw error;
+        res.json(data ? {
+            date: data.date,
+            score: data.score || 0,
+            isFinal: Boolean(data.is_final)
+        } : null);
+    } catch (err) {
+        next(err);
+    }
+});
+
+// Lock in the current score as the day's final productivity snapshot.
+// Called before clearing tasks so the deletion does not zero the heatmap.
+router.post('/finalize', async (req, res, next) => {
+    try {
+        const snapshot = await finalizeDailyProductivity(req.user.id, { score: req.body?.score });
+        res.json(snapshot);
     } catch (err) {
         next(err);
     }

@@ -55,7 +55,7 @@ import {
 import { getStoredCardPreferences, isCardEffectivelyVisible, saveCardPreferences } from './utils/dashboardCards.js';
 import { applyMonetTheme, generateMonetPalette, loadDynamicStyle, saveDynamicStyle } from './utils/MonetEngine.js';
 import { applyUserProfileLocally, clearUserLocalStorageCaches, preloadAllUserData } from './utils/preloadUserData.js';
-import { calculateProductivityScore, filterTasksForDate, formatLocalDate } from './utils/productivityScore.js';
+import { calculateProductivityScore, filterTasksForDate, formatLocalDate, getTodayDateString } from './utils/productivityScore.js';
 import {
     checkSpotifyStatus,
     getCachedSpotifyStatus,
@@ -181,7 +181,15 @@ const loadingMessages = [
 
 function App() {
     const isOnline = useOnline();
-    const { globalHabits, habitsLoading, fetchHabits, fetchStats } = useAppContext();
+    const {
+        globalHabits,
+        habitsLoading,
+        fetchHabits,
+        fetchStats,
+        todayProductivity,
+        setTodayProductivity,
+        triggerHeatmapRefresh
+    } = useAppContext();
     const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
     const lastAndroidRouteRef = useRef('dashboard');
     const [user, setUser] = useState(null);
@@ -559,6 +567,13 @@ function App() {
     } = productivityScoreData || {};
     const isProductivityLoading =
         tasksLoading || (checkingAuth && tasks.length === 0) || (habitsLoading && (!tasks || tasks.length === 0));
+    // A finalized day keeps its locked-in score as a floor: clearing tasks can
+    // no longer drop it to zero, and work added later that day can raise it.
+    const finalizedTodayScore =
+        todayProductivity?.isFinal && todayProductivity?.date === getTodayDateString()
+            ? Number(todayProductivity.score) || 0
+            : 0;
+    const effectiveDisplayScore = Math.max(displayScore, finalizedTodayScore);
     const remainingTasks = useMemo(() => tasks.filter(isTaskIncomplete).length, [tasks, isTaskIncomplete]);
     const todaysRemainingTasks = useMemo(
         () => todaysTasks.filter(isTaskIncomplete).length,
@@ -579,7 +594,7 @@ function App() {
 
     useEffect(() => {
         let details = `${remainingTasks} task${remainingTasks === 1 ? '' : 's'} remaining`;
-        let state = `Today ${todaysRemainingTasks} left • Score ${(displayScore ?? 0).toFixed(1)}`;
+        let state = `Today ${todaysRemainingTasks} left • Score ${(effectiveDisplayScore ?? 0).toFixed(1)}`;
 
         if (isNotesEditorOpen) {
             details = 'Writing in Notes';
@@ -613,7 +628,7 @@ function App() {
                     activityType: 'Snowball',
                     remainingTasks,
                     todayRemainingTasks: todaysRemainingTasks,
-                    score: displayScore
+                    score: effectiveDisplayScore
                 })
             }).catch((error) => {
                 if (error.name !== 'AbortError') {
@@ -628,7 +643,7 @@ function App() {
         };
     }, [
         activePresenceNoteTitle,
-        displayScore,
+        effectiveDisplayScore,
         globalHabits,
         isNativeAndroid,
         isNotesEditorOpen,
@@ -2194,6 +2209,42 @@ function App() {
         [isOnline]
     );
 
+    const handleFinalizeProductivity = useCallback(async () => {
+        const payload = { score: Number(effectiveDisplayScore) || 0 };
+
+        const persistFinalizedScore = async (scoreValue) => {
+            const date = getTodayDateString();
+            const merged = {
+                date,
+                score: Math.max(finalizedTodayScore, Number(scoreValue) || 0),
+                isFinal: true
+            };
+            setTodayProductivity(merged);
+            await db.stats.put({ id: 'todayProductivity', data: merged });
+            triggerHeatmapRefresh();
+        };
+
+        if (isOnline) {
+            try {
+                const response = await apiFetch('/api/activity/finalize', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (response.ok) {
+                    const snapshot = await response.json().catch(() => null);
+                    await persistFinalizedScore(snapshot?.score ?? payload.score);
+                    return;
+                }
+                console.warn('Failed to finalize productivity score, queueing...', response.status);
+            } catch (err) {
+                console.warn('Failed to finalize productivity score, queueing...', err);
+            }
+        }
+        await queueMutation('productivity_finalize', 'POST', `${API_URL}/api/activity/finalize`, payload);
+        await persistFinalizedScore(payload.score);
+    }, [effectiveDisplayScore, finalizedTodayScore, isOnline, setTodayProductivity, triggerHeatmapRefresh]);
+
     const handleClearAll = useCallback(async () => {
         const toKeep = tasks.filter((t) => t.isSticky || (t.recurring && t.recurring !== 'none'));
         const toDelete = tasks.filter((t) => !t.isSticky && (!t.recurring || t.recurring === 'none'));
@@ -2297,6 +2348,7 @@ function App() {
                                 onTaskUpdate={handleTaskUpdate}
                                 onTaskDelete={handleTaskDelete}
                                 onClearAll={handleClearAll}
+                                onFinalizeProductivity={handleFinalizeProductivity}
                                 onReorder={handleTasksReorder}
                             />
                         </Suspense>
@@ -2638,7 +2690,7 @@ function App() {
                                         marginLeft: isMobile ? '0.2rem' : '0.4rem',
                                         flexShrink: 0
                                     }}
-                                    title={`Productivity Score: ${isProductivityLoading ? 'Loading' : displayScore.toFixed(1)}`}
+                                    title={`Productivity Score: ${isProductivityLoading ? 'Loading' : effectiveDisplayScore.toFixed(1)}`}
                                 >
                                     {!isMobile && (
                                         <span
@@ -2661,7 +2713,7 @@ function App() {
                                             lineHeight: 1
                                         }}
                                     >
-                                        {isProductivityLoading ? '...' : displayScore.toFixed(1)}
+                                        {isProductivityLoading ? '...' : effectiveDisplayScore.toFixed(1)}
                                     </span>
                                 </div>
                             )}

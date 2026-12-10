@@ -68,7 +68,7 @@ const formatDayLabel = (key, today = new Date()) => {
     return formatted;
 };
 
-const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, onReorder }) => {
+const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, onFinalizeProductivity, onReorder }) => {
     const [selectedTag, setSelectedTag] = useState('');
     const [tagColors, setTagColors] = useState(() => loadTagColors());
     const [sortMode, setSortMode] = useState(() => (
@@ -116,14 +116,21 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
         onTaskDelete(id);
     };
 
-    const handleClearAllInternal = () => {
-        if (!window.confirm("Are you sure you want to clear ALL tasks? This cannot be undone!")) return;
+    const finalizeScoreMessage = "Your current productivity score will be saved as today's final score.";
+
+    const handleClearAllInternal = async () => {
+        const hasClearableTasks = resolvedTasks.some(t => !t.isSticky && (!t.recurring || t.recurring === 'none'));
+        if (!hasClearableTasks) return;
+        if (!window.confirm(`Are you sure you want to clear ALL tasks? This cannot be undone!\n\n${finalizeScoreMessage}`)) return;
+        await onFinalizeProductivity?.();
         onClearAll();
     };
 
-    const handleClearCompletedInternal = () => {
-        if (!window.confirm("Are you sure you want to clear all completed tasks?")) return;
+    const handleClearCompletedInternal = async () => {
         const completedTasks = resolvedTasks.filter(t => t.tasksCompleted >= t.tasksAllocated && t.tasksAllocated > 0 && !t.isSticky && (!t.recurring || t.recurring === 'none'));
+        if (completedTasks.length === 0) return;
+        if (!window.confirm(`Are you sure you want to clear ${completedTasks.length} completed task${completedTasks.length === 1 ? '' : 's'}?\n\n${finalizeScoreMessage}`)) return;
+        await onFinalizeProductivity?.();
         completedTasks.forEach((t) => {
             onTaskDelete(t.id);
         });

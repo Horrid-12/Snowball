@@ -348,7 +348,7 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
                             {activeTab === 'activity' && (() => {
                                 const grouped = activity.reduce((acc, entry) => {
                                     if (!acc[entry.date]) {
-                                        acc[entry.date] = { date: entry.date, score: 0, tasks: 0, habits: 0 };
+                                        acc[entry.date] = { date: entry.date, score: 0, tasks: 0, habits: 0, isFinal: false };
                                     }
 
                                     if (typeof entry.tasks === 'number' || typeof entry.habits === 'number') {
@@ -356,7 +356,8 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
                                             date: entry.date,
                                             score: entry.score || 0,
                                             tasks: entry.tasks ?? entry.tasksCompleted ?? 0,
-                                            habits: entry.habits ?? entry.habitsCompleted ?? 0
+                                            habits: entry.habits ?? entry.habitsCompleted ?? 0,
+                                            isFinal: Boolean(entry.isFinal)
                                         };
                                         return acc;
                                     }
@@ -367,13 +368,16 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
                                     return acc;
                                 }, {});
 
+                                const todayIsFinal = Boolean(grouped[today]?.isFinal);
                                 const hasCurrentDayData =
                                     grouped[today] ||
                                     totals.tasksCompleted > 0 ||
                                     habitsCompleted > 0 ||
                                     currentDisplayScore > 0;
 
-                                if (hasCurrentDayData) {
+                                // A finalized day already has its locked-in snapshot;
+                                // don't replace it with the live score.
+                                if (hasCurrentDayData && !todayIsFinal) {
                                     grouped[today] = {
                                         date: today,
                                         score: currentDisplayScore,

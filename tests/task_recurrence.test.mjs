@@ -31,11 +31,36 @@ test('time suffix is preserved when rolling forward', () => {
     assert.equal(resolved.date, '2026-12-14 09:30');
 });
 
-test('future and today occurrences are unchanged', () => {
-    const future = { ...weekly, date: '2026-12-21' };
+test('future and today occurrences are unchanged while incomplete', () => {
+    const future = { ...weekly, date: '2026-12-21', tasksCompleted: 0 };
     assert.equal(resolveRecurringTask(future, TODAY), future);
-    const today = { ...weekly, date: TODAY };
-    assert.equal(resolveRecurringTask(today, TODAY), today, 'completed today stays on today');
+    const today = { ...weekly, date: TODAY, tasksCompleted: 0 };
+    assert.equal(resolveRecurringTask(today, TODAY), today);
+});
+
+test('completed today rolls to next appearance, fresh', () => {
+    const resolvedWeekly = resolveRecurringTask({ ...weekly, date: '2026-12-10' }, '2026-12-10');
+    assert.equal(resolvedWeekly.date, '2026-12-17');
+    assert.equal(resolvedWeekly.tasksCompleted, 0);
+    const resolvedDaily = resolveRecurringTask(
+        { id: '2', date: '2026-12-10', recurring: 'daily', tasksCompleted: 1, tasksAllocated: 1, hoursTaken: 1 },
+        '2026-12-10'
+    );
+    assert.equal(resolvedDaily.date, '2026-12-11');
+    assert.equal(resolvedDaily.tasksCompleted, 0);
+    assert.equal(resolvedDaily.hoursTaken, 0);
+});
+
+test('completed past occurrence viewed on its next occurrence day shows that day, not the one after', () => {
+    const resolved = resolveRecurringTask(weekly, '2026-12-14');
+    assert.equal(resolved.date, '2026-12-14');
+    assert.equal(resolved.tasksCompleted, 0);
+});
+
+test('completed ahead of its date rolls to the occurrence after it', () => {
+    const resolved = resolveRecurringTask({ ...weekly, date: '2026-12-14' }, TODAY);
+    assert.equal(resolved.date, '2026-12-21');
+    assert.equal(resolved.tasksCompleted, 0);
 });
 
 test('daily rolls to today; custom rolls by its step', () => {

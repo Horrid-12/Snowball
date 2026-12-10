@@ -42,6 +42,7 @@ export const AppProvider = ({ children }) => {
     const [globalHabits, setGlobalHabits] = useState([]);
     const [habitsLoading, setHabitsLoading] = useState(true);
     const [lifetimeStats, setLifetimeStats] = useState(null);
+    const [todayProductivity, setTodayProductivity] = useState(null);
     const isOnline = useOnline();
 
     // Trigger to tell heatmap to re-fetch logs
@@ -112,6 +113,26 @@ export const AppProvider = ({ children }) => {
         }
     }, [isOnline]);
 
+    const fetchTodayProductivity = useCallback(async () => {
+        if (!hasPersistedSession()) return;
+
+        const cached = await db.stats.get('todayProductivity');
+        if (cached?.data) setTodayProductivity(cached.data);
+
+        if (!isOnline) return;
+
+        try {
+            const response = await apiFetch('/api/activity/today');
+            if (response.ok) {
+                const data = await response.json();
+                setTodayProductivity(data);
+                await db.stats.put({ id: 'todayProductivity', data });
+            }
+        } catch (err) {
+            console.error('Failed to fetch today\'s productivity:', err);
+        }
+    }, [isOnline]);
+
     const checkAndResetDailyData = useCallback(async () => {
         if (!hasPersistedSession()) return;
 
@@ -143,22 +164,26 @@ export const AppProvider = ({ children }) => {
         checkAndResetDailyData();
         fetchHabits();
         fetchStats();
+        fetchTodayProductivity();
 
         const handleSync = () => {
             fetchHabits();
             fetchStats();
+            fetchTodayProductivity();
             triggerHeatmapRefresh();
         };
 
         const handleManualRefresh = () => {
             fetchHabits();
             fetchStats();
+            fetchTodayProductivity();
             triggerHeatmapRefresh();
         };
 
         const handleLogout = () => {
             setGlobalHabits([]);
             setLifetimeStats(null);
+            setTodayProductivity(null);
             setHabitsLoading(false);
         };
 
@@ -173,7 +198,7 @@ export const AppProvider = ({ children }) => {
             window.removeEventListener('snowball-logout', handleLogout);
             clearInterval(interval);
         };
-    }, [checkAndResetDailyData, fetchHabits, fetchStats, triggerHeatmapRefresh]);
+    }, [checkAndResetDailyData, fetchHabits, fetchStats, fetchTodayProductivity, triggerHeatmapRefresh]);
 
     // Heatmap refresh should only re-fetch stats (the weights/logs)
     useEffect(() => {
@@ -191,8 +216,11 @@ export const AppProvider = ({ children }) => {
         fetchHabits,
         lifetimeStats,
         fetchStats,
-        sortHabits
-    }), [heatmapRefreshKey, globalHabits, habitsLoading, lifetimeStats, fetchHabits, fetchStats, triggerHeatmapRefresh]);
+        sortHabits,
+        todayProductivity,
+        setTodayProductivity,
+        fetchTodayProductivity
+    }), [heatmapRefreshKey, globalHabits, habitsLoading, lifetimeStats, fetchHabits, fetchStats, triggerHeatmapRefresh, todayProductivity, fetchTodayProductivity]);
 
     return (
         <AppContext.Provider value={contextValue}>
