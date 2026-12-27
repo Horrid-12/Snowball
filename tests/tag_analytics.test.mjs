@@ -36,6 +36,23 @@ test('bare-date tags use calendar today even when logical today is still yesterd
     assert.deepEqual(buildTagBreakdown(filtered), [{ tag: 'CS', count: 1 }]);
 });
 
+test('yearly range keeps tasks from the trailing year and drops older ones', () => {
+    const tasks = [
+        { id: 1, date: '2026-12-04', tags: 'CS' },
+        { id: 2, date: '2026-01-01', tags: 'CS' },
+        { id: 3, date: '2025-12-04', tags: 'Math' },
+        { id: 4, date: '2026-12-05', tags: 'Physics' }
+    ];
+    const filtered = filterTasksForTagRange(tasks, {
+        range: 'yearly',
+        today: '2026-12-04',
+        weeklyStartKey: '2026-11-29',
+        monthlyStartKey: '2026-11-05',
+        yearlyStartKey: '2025-12-05'
+    });
+    assert.deepEqual(filtered.map((task) => task.id), [1, 2]);
+});
+
 test('tag breakdown accepts array tags and does not lose active tasks with camelCase archive flags', () => {
     const tasks = [
         { id: 1, date: '2026-12-04', tags: ['CS', 'notes'], isArchived: false },

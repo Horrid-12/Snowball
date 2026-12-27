@@ -11,7 +11,7 @@ import {
     getTodayDateString
 } from '../utils/productivityScore.js';
 import { getTagColor, loadTagColors } from '../utils/tagColors.js';
-import { buildTagBreakdown, filterTasksForTagRange } from '../utils/tagAnalytics.js';
+import { buildTagBreakdown, filterTasksForTagRange, getTaskTags } from '../utils/tagAnalytics.js';
 import { buildDailySeries, buildWeekdayAverages, computeStreaks, summarizeSeries } from '../utils/statTrends.js';
 import { StatSection, SummaryRow, TrendChart, WeekdayBars } from './StatCharts.jsx';
 import { ActivityHeatmapSkeleton } from './Skeletons.jsx';
@@ -705,8 +705,7 @@ const WeeklyPanel = ({ last7Days, getColor, scoreSeries = [], weekdayRates = [],
     );
 };
 
-const TagsPanel = ({ pieSlices, range, onRangeChange }) => {
-    const totalTaggedTasks = pieSlices.reduce((sum, item) => sum + item.count, 0);
+const TagsPanel = ({ pieSlices, range, onRangeChange, totalTaggedTasks }) => {
 
     return (
         <div style={{ ...panelStyle, display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -719,7 +718,7 @@ const TagsPanel = ({ pieSlices, range, onRangeChange }) => {
                         ['today', 'Today'],
                         ['weekly', 'Weekly'],
                         ['monthly', 'Monthly'],
-                        ['lifetime', 'Lifetime']
+                        ['yearly', 'Yearly']
                     ].map(([value, label]) => (
                         <button
                             key={value}
@@ -751,7 +750,7 @@ const TagsPanel = ({ pieSlices, range, onRangeChange }) => {
                             {totalTaggedTasks}
                         </text>
                         <text x="50" y="59" textAnchor="middle" style={{ fill: 'var(--text-secondary)', fontSize: '5px' }}>
-                            tasks
+                            tags
                         </text>
                     </svg>
 
@@ -968,33 +967,45 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
         calendarWeeklyStart.setDate(calendarNow.getDate() - 6);
         const calendarMonthlyStart = new Date(calendarNow);
         calendarMonthlyStart.setDate(calendarNow.getDate() - 29);
+        const calendarYearlyStart = new Date(calendarNow);
+        calendarYearlyStart.setDate(calendarNow.getDate() - 364);
         const shiftedNow = new Date(Date.now() - (resetOffsetHours * 60 * 60 * 1000));
         const weeklyStart = new Date(shiftedNow);
         weeklyStart.setDate(shiftedNow.getDate() - 6);
         const monthlyStart = new Date(shiftedNow);
         monthlyStart.setDate(shiftedNow.getDate() - 29);
+        const yearlyStart = new Date(shiftedNow);
+        yearlyStart.setDate(shiftedNow.getDate() - 364);
         const weeklyStartKey = formatLocalDate(weeklyStart);
         const monthlyStartKey = formatLocalDate(monthlyStart);
+        const yearlyStartKey = formatLocalDate(yearlyStart);
 
         return filterTasksForTagRange(analyticsTasks, {
             range: tagRange,
             today,
             weeklyStartKey,
             monthlyStartKey,
+            yearlyStartKey,
             calendarToday,
             calendarWeeklyStartKey: formatLocalDate(calendarWeeklyStart),
             calendarMonthlyStartKey: formatLocalDate(calendarMonthlyStart),
+            calendarYearlyStartKey: formatLocalDate(calendarYearlyStart),
             resetOffsetHours
         });
     }, [analyticsTasks, resetOffsetHours, tagRange, today]);
 
-    const pieSlices = useMemo(
-        () => buildPieSlices(buildTagBreakdown(tagFilteredTasks).map((item, index) => ({
+    const tagBreakdown = useMemo(() => {
+        const all = buildTagBreakdown(tagFilteredTasks, Infinity);
+        const total = all.reduce((sum, item) => sum + item.count, 0);
+        const top = all.slice(0, 6);
+        const restCount = total - top.reduce((sum, item) => sum + item.count, 0);
+        const items = top.map((item, index) => ({
             ...item,
             color: getTagColor(item.tag, tagColorMap) || chartPalette[index % chartPalette.length]
-        }))),
-        [tagColorMap, tagFilteredTasks]
-    );
+        }));
+        if (restCount > 0) items.push({ tag: 'Other', count: restCount, color: 'var(--text-secondary)' });
+        return { slices: buildPieSlices(items), total };
+    }, [tagColorMap, tagFilteredTasks]);
 
     const studyHeatmap = useMemo(() => {
         const sessions = loadStudySessions();
@@ -1123,7 +1134,7 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
         {
             key: 'tags',
             title: 'Subject Breakdown',
-            content: <TagsPanel pieSlices={pieSlices} range={tagRange} onRangeChange={setTagRange} />
+            content: <TagsPanel pieSlices={tagBreakdown.slices} totalTaggedTasks={tagBreakdown.total} range={tagRange} onRangeChange={setTagRange} />
         }
     ];
 

@@ -37,7 +37,7 @@ const isArchived = (task) => Boolean(task?.is_archived ?? task?.isArchived);
 
 export const getTaskTags = (task) => parseTags(task?.tags ?? task?.tag);
 
-export const buildTagBreakdown = (tasks = []) => {
+export const buildTagBreakdown = (tasks = [], limit = 6) => {
     const counts = new Map();
 
     tasks.forEach((task) => {
@@ -46,10 +46,11 @@ export const buildTagBreakdown = (tasks = []) => {
         });
     });
 
-    return Array.from(counts.entries())
+    const sorted = Array.from(counts.entries())
         .map(([tag, count]) => ({ tag, count }))
-        .sort((left, right) => right.count - left.count)
-        .slice(0, 6);
+        .sort((left, right) => right.count - left.count);
+
+    return limit === Infinity ? sorted : sorted.slice(0, Math.max(0, limit));
 };
 
 export const filterTasksForTagRange = (
@@ -59,19 +60,23 @@ export const filterTasksForTagRange = (
         today,
         weeklyStartKey,
         monthlyStartKey,
+        yearlyStartKey,
         calendarToday = today,
         calendarWeeklyStartKey = weeklyStartKey,
         calendarMonthlyStartKey = monthlyStartKey,
+        calendarYearlyStartKey = yearlyStartKey,
         resetOffsetHours = 0
     } = {}
 ) => tasks.filter((task) => {
-    if (range === 'lifetime') return true;
-
     const bareDate = isBareDate(task);
     const logicalDate = getLogicalDate(task, resetOffsetHours);
     if (!logicalDate) return !isArchived(task);
     const comparisonToday = bareDate ? calendarToday : today;
     if (range === 'today') return logicalDate === comparisonToday;
+    if (range === 'yearly') {
+        const start = bareDate ? calendarYearlyStartKey : yearlyStartKey;
+        return Boolean(start) && logicalDate >= start && logicalDate <= comparisonToday;
+    }
     if (range === 'monthly') {
         const start = bareDate ? calendarMonthlyStartKey : monthlyStartKey;
         return logicalDate >= start && logicalDate <= comparisonToday;
