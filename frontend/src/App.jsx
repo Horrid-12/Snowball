@@ -196,6 +196,7 @@ function App() {
     const userRef = useRef(user);
     userRef.current = user;
     const [token, setToken] = useState(() => hasPersistedSession());
+    const [authRestoreNonce, setAuthRestoreNonce] = useState(0);
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: OAuth landing runs per token change; setters/handlers referenced are stable or defined later in this component
     useEffect(() => {
@@ -328,6 +329,9 @@ function App() {
                         '',
                         `${window.location.pathname}${currentQuery ? `?${currentQuery}` : ''}${window.location.hash}`
                     );
+                    // Let the session-restore effect run now that the fresh
+                    // token/cookie is stored and the callback params are gone.
+                    setAuthRestoreNonce((value) => value + 1);
                 })
                 .catch((error) => {
                     console.error('Provider sign-in could not be completed:', error.message);
@@ -513,14 +517,11 @@ function App() {
 
     const [tasks, setTasks] = useState([]);
     const [tasksLoading, setTasksLoading] = useState(true);
-    const [checkingAuth, setCheckingAuth] = useState(() => {
-        if (token) return true;
-        const params = new URLSearchParams(window.location.search);
-        return params.get('auth') === 'success' && Boolean(params.get('auth_code'));
-    });
+    // Always start in the checking state: startup probes /api/auth/me so a
+    // valid HttpOnly cookie restores the session even without the local flag.
+    const [checkingAuth, setCheckingAuth] = useState(true);
     const [preloadingData, setPreloadingData] = useState(false);
     const preloadingRef = useRef(false);
-    const skipInitialAuthCheckRef = useRef(false);
     const [loadingMessageIndex, setLoadingMessageIndex] = useState(() =>
         Math.floor(Math.random() * loadingMessages.length)
     );
@@ -660,7 +661,6 @@ function App() {
     const isNewLoginRef = useRef(false);
     useEffect(() => {
         if (!token) {
-            setCheckingAuth(false);
             setTasksLoading(false);
             isNewLoginRef.current = false;
             return;
@@ -1087,118 +1087,123 @@ function App() {
         return () => window.clearInterval(interval);
     }, [isShowingLoadingScreen]);
 
-    // Check auth session on mount — initAuthFromStorage runs first to restore token from IndexedDB
-    // before making the API call, preventing a race where the Bearer header is missing.
+    // Restore the session on app start. Always probes /api/auth/me (HttpOnly
+    // cookie in browsers, persisted Bearer token in native builds) instead of
+    // trusting the localStorage flag, so a valid cookie restores the session
+    // even when local storage / IndexedDB were cleared. Re-runs after an OAuth
+    // exchange via authRestoreNonce.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: startup/oauth restore only; handler deps are stable
     useEffect(() => {
-        if (token) {
-            if (skipInitialAuthCheckRef.current) {
-                skipInitialAuthCheckRef.current = false;
-                return;
-            }
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('auth') === 'success' && params.get('auth_code')) {
+            // The OAuth exchange effect owns bootstrap for this page load.
+            return undefined;
+        }
 
-            let cancelled = false;
-            const authSafetyTimeout = setTimeout(() => {
-                if (!preloadingRef.current) {
+        let cancelled = false;
+        const controller = new AbortController();
+        const requestTimeout = setTimeout(() => controller.abort(), 20000);
+
+        const doAuth = async () => {
+            await initAuthFromStorage();
+
+            let hadCachedProfile = false;
+            // Proactively restore cached user profile so UI renders instantly
+            try {
+                const cachedProfile = await db.profile.get('me');
+                if (cachedProfile && !userRef.current) {
+                    hadCachedProfile = true;
+                    setUser(cachedProfile);
+                    setUserData(cachedProfile);
                     setCheckingAuth(false);
                 }
-            }, 8000);
+            } catch {
+                /* noop */
+            }
 
-            // Await IndexedDB token restoration before hitting /api/auth/me
-            const doAuth = async () => {
-                await initAuthFromStorage();
-
-                let hadCachedProfile = false;
-                // Proactively restore cached user profile so UI renders instantly
-                try {
-                    const cachedProfile = await db.profile.get('me');
-                    if (cachedProfile && !userRef.current) {
-                        hadCachedProfile = true;
-                        setUser(cachedProfile);
-                        setUserData(cachedProfile);
-                        setCheckingAuth(false);
-                    }
-                } catch {
-                    /* noop */
+            try {
+                const res = await apiFetch('/api/auth/me', { signal: controller.signal });
+                if (cancelled) return;
+                if (res.status === 401 || res.status === 403) {
+                    // No valid cookie or Bearer token. Clear local leftovers
+                    // silently; there is nothing left to revoke server-side.
+                    clearSession();
+                    clearUserLocalStorageCaches();
+                    await db.profile.delete('me').catch(() => {});
+                    setToken(false);
+                    setUser(null);
+                    return;
                 }
+                if (!res.ok) {
+                    const payload = await res.json().catch(() => null);
+                    throw new Error(
+                        payload?.error?.message ||
+                            payload?.error ||
+                            payload?.message ||
+                            `Session check failed (${res.status})`
+                    );
+                }
+                const data = await res.json();
+                if (cancelled) return;
+                if (data?.id) {
+                    setToken(true);
+                    persistSession();
+                    const shouldPreloadDuringLoader = !hadCachedProfile && !userRef.current;
+                    if (shouldPreloadDuringLoader) {
+                        preloadingRef.current = true;
+                        setPreloadingData(true);
+                        setUser(data);
+                        setUserData(data);
+                        setProfileSyncStatus('ok');
+                        setProfileSyncMessage('');
+                        await runPreload(data);
+                        return;
+                    }
 
-                apiFetch('/api/auth/me')
-                    .then(async (res) => {
-                        clearTimeout(authSafetyTimeout);
-                        if (cancelled) return;
-                        if (res.status === 401 || res.status === 403) {
-                            logout();
-                            return;
-                        }
-                        if (!res.ok) {
-                            const payload = await res.json().catch(() => null);
-                            throw new Error(
-                                payload?.error?.message ||
-                                    payload?.error ||
-                                    payload?.message ||
-                                    `Session check failed (${res.status})`
-                            );
-                        }
-                        const data = await res.json();
-                        if (cancelled) return;
-                        if (data?.id) {
-                            const shouldPreloadDuringLoader = !hadCachedProfile && !userRef.current;
-                            if (shouldPreloadDuringLoader) {
-                                preloadingRef.current = true;
-                                setPreloadingData(true);
-                                setUser(data);
-                                setUserData(data);
-                                setProfileSyncStatus('ok');
-                                setProfileSyncMessage('');
-                                await runPreload(data);
-                                return;
-                            }
+                    setUser(data);
+                    setUserData(data);
+                    setProfileSyncStatus('ok');
+                    setProfileSyncMessage('');
+                    await applyUserProfileLocally(data);
 
-                            setUser(data);
-                            setUserData(data);
-                            setProfileSyncStatus('ok');
-                            setProfileSyncMessage('');
-                            await applyUserProfileLocally(data);
+                    // Initial check for task reset
+                    checkAndResetTasks(data.reset_offset_hours || 0);
 
-                            // Initial check for task reset
-                            checkAndResetTasks(data.reset_offset_hours || 0);
+                    // Notify contexts and widgets to fetch authenticated user data
+                    window.dispatchEvent(new CustomEvent('snowball-refresh-required'));
+                }
+            } catch (err) {
+                if (cancelled) return;
+                console.warn('Session check encountered an error:', err);
+                const errMsg = err.message || '';
+                const isNotFound = errMsg.includes('User not found') || errMsg.includes('404');
+                // Transient network/timeout/server errors must not destroy a
+                // persisted session; fall back to the cached profile so the
+                // next launch can restore it.
+                const cached = !userRef.current ? await db.profile.get('me').catch(() => null) : null;
+                if (cached) {
+                    setUser(cached);
+                    setUserData(cached);
+                }
+                if (!isNotFound) {
+                    setProfileSyncStatus('error');
+                    setProfileSyncMessage(errMsg || 'Session check failed');
+                }
+            } finally {
+                clearTimeout(requestTimeout);
+                if (!cancelled && !preloadingRef.current) {
+                    setCheckingAuth(false);
+                }
+            }
+        };
+        doAuth();
 
-                            // Notify contexts and widgets to fetch authenticated user data
-                            window.dispatchEvent(new CustomEvent('snowball-refresh-required'));
-                        }
-                    })
-                    .catch(async (err) => {
-                        clearTimeout(authSafetyTimeout);
-                        if (cancelled) return;
-                        console.warn('Session check encountered an error:', err);
-                        const errMsg = err.message || '';
-                        const isNotFound = errMsg.includes('User not found') || errMsg.includes('404');
-                        if (!userRef.current) {
-                            const cached = await db.profile.get('me');
-                            if (cached) setUser(cached);
-                            else {
-                                clearSession();
-                                setToken(false);
-                            }
-                        }
-                        if (!isNotFound) {
-                            setProfileSyncStatus('error');
-                            setProfileSyncMessage(errMsg || 'Session check failed');
-                        }
-                    })
-                    .finally(() => {
-                        if (!preloadingRef.current) {
-                            setCheckingAuth(false);
-                        }
-                    });
-            };
-            doAuth();
-
-            return () => {
-                cancelled = true;
-                clearTimeout(authSafetyTimeout);
-            };
-        }
-    }, [token]);
+        return () => {
+            cancelled = true;
+            controller.abort();
+            clearTimeout(requestTimeout);
+        };
+    }, [authRestoreNonce]);
 
     const fetchTasksRef = useRef(null);
 
@@ -1638,7 +1643,6 @@ function App() {
 
             preloadingRef.current = true;
             isNewLoginRef.current = true;
-            skipInitialAuthCheckRef.current = true;
             setPreloadingData(true);
             setTasksLoading(true);
             setProfileSyncStatus('ok');

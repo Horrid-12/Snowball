@@ -19,7 +19,7 @@ const getJwtSecret = () => {
     return secret;
 };
 
-const parseCookies = (cookieHeader = '') => cookieHeader
+export const parseCookies = (cookieHeader = '') => cookieHeader
     .split(';')
     .map(part => part.trim())
     .filter(Boolean)
@@ -33,18 +33,7 @@ const parseCookies = (cookieHeader = '') => cookieHeader
         return acc;
     }, {});
 
-export const requireAuth = async (req, res, next) => {
-    const authHeader = req.headers.authorization;
-    const cookies = parseCookies(req.headers.cookie);
-    const bearerToken = authHeader?.startsWith('Bearer ')
-        ? authHeader.split(' ')[1]
-        : null;
-    const token = bearerToken || cookies.snowball_token;
-
-    if (!token) {
-        return res.status(401).json({ error: 'Unauthorized: No token provided' });
-    }
-
+const verifyToken = async (token) => {
     try {
         const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
         const [revoked, userRevoked] = await Promise.all([
@@ -52,22 +41,74 @@ export const requireAuth = async (req, res, next) => {
             isTokenRevoked(getUserSentinelJti(decoded.id))
         ]);
         if (revoked || userRevoked) {
-            return res.status(401).json({ error: 'Unauthorized: Session expired' });
+            return { error: 'revoked' };
         }
-
-        req.user = decoded;
-        req.authToken = token;
-
-        // Attach per-request anon client with the user's JWT
-        // so Supabase RLS policies can identify who the user is
-        try {
-            req.anonDb = getAnonClient(req.authToken);
-        } catch {
-            // anon key not configured — routes will fall back to serviceDb
-        }
-
-        next();
-    } catch (_err) {
-        return res.status(401).json({ error: 'Unauthorized: Invalid token' });
+        return { decoded, token };
+    } catch {
+        return { error: 'invalid' };
     }
+};
+
+// Candidate tokens in priority order. The HttpOnly cookie is the primary
+// browser credential and is refreshed on every login; a Bearer token from
+// IndexedDB is the native fallback. Trying both means a stale Bearer token
+// left in storage can never mask a valid cookie (or vice versa).
+export const getTokenCandidates = (req) => {
+    const authHeader = req.headers.authorization;
+    const cookies = parseCookies(req.headers.cookie);
+    const bearerToken = authHeader?.startsWith('Bearer ')
+        ? authHeader.split(' ')[1]
+        : null;
+    return [cookies.snowball_token, bearerToken].filter(Boolean);
+};
+
+// Resolves every valid token on the request. Used by /api/auth/logout so it
+// can revoke all of them and clear the cookie even when one is already invalid.
+export const resolveRequestAuth = async (req) => {
+    const candidates = getTokenCandidates(req);
+    const valid = [];
+    for (const candidate of candidates) {
+        const result = await verifyToken(candidate);
+        if (result.decoded) valid.push(result);
+    }
+    return valid;
+};
+
+export const requireAuth = async (req, res, next) => {
+    const candidates = getTokenCandidates(req);
+    if (!candidates.length) {
+        return res.status(401).json({ error: 'Unauthorized: No token provided' });
+    }
+
+    let lastError = 'invalid';
+    let valid = null;
+    for (const candidate of candidates) {
+        const result = await verifyToken(candidate);
+        if (result.decoded) {
+            valid = result;
+            break;
+        }
+        lastError = result.error;
+    }
+
+    if (!valid) {
+        return res.status(401).json({
+            error: lastError === 'revoked'
+                ? 'Unauthorized: Session expired'
+                : 'Unauthorized: Invalid token'
+        });
+    }
+
+    req.user = valid.decoded;
+    req.authToken = valid.token;
+
+    // Attach per-request anon client with the user's JWT
+    // so Supabase RLS policies can identify who the user is
+    try {
+        req.anonDb = getAnonClient(req.authToken);
+    } catch {
+        // anon key not configured — routes will fall back to serviceDb
+    }
+
+    next();
 };

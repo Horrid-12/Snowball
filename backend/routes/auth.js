@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
 import { supabase } from '../db.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, resolveRequestAuth } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 import { revokeToken, revokeUserTokens } from '../middleware/sessionStore.js';
 import { validate, schemas } from '../middleware/validate.js';
@@ -558,9 +558,18 @@ router.delete('/account', authRateLimit, requireAuth, validate(schemas.deleteAcc
     }
 });
 
-// Logout
-router.post('/logout', requireAuth, async (req, res) => {
-    await revokeToken(req.user.jti, req.user.exp);
+// Logout — always clears the browser cookie and revokes whatever tokens are
+// still valid. Never reject an expired/stale session: the client is logging
+// out either way and must not be left holding a live cookie.
+router.post('/logout', async (req, res) => {
+    try {
+        const validTokens = await resolveRequestAuth(req);
+        for (const auth of validTokens) {
+            await revokeToken(auth.decoded.jti, auth.decoded.exp);
+        }
+    } catch (err) {
+        console.warn('Logout token revocation failed:', err?.message || err);
+    }
     clearAuthCookie(res);
     res.json({ message: 'Logged out successfully' });
 });

@@ -53,6 +53,21 @@ const saveTokenToDB = async (token) => {
     } catch { /* IndexedDB unavailable */ }
 };
 
+// Decode the JWT payload (no signature check needed client-side) to drop
+// tokens that are already expired before they can shadow a valid cookie.
+const isTokenExpired = (token) => {
+    try {
+        const payload = String(token).split('.')[1];
+        if (!payload) return false;
+        const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+        const decoded = JSON.parse(atob(padded));
+        return typeof decoded.exp === 'number' && decoded.exp * 1000 <= Date.now() + 5000;
+    } catch {
+        return false;
+    }
+};
+
 const loadTokenFromDB = async () => {
     try {
         const db = await openDB();
@@ -62,7 +77,12 @@ const loadTokenFromDB = async () => {
             req.onsuccess = () => { db.close(); resolve(req.result); };
             req.onerror = () => { db.close(); reject(req.error); };
         });
-        return result?.value || null;
+        const token = result?.value || null;
+        if (token && isTokenExpired(token)) {
+            removeTokenFromDB();
+            return null;
+        }
+        return token;
     } catch { return null; }
 };
 
@@ -140,8 +160,10 @@ const getFetcher = async () => {
 };
 
 export const apiFetch = async (input, init = {}) => {
-    // If auth token not in memory yet but session is active, await storage restoration first
-    if (!_authToken && hasPersistedSession()) {
+    // Restore any persisted Bearer token from IndexedDB before sending the
+    // request, even if the localStorage session flag is missing (cookie-only
+    // sessions, cleared storage, native builds).
+    if (!_authToken) {
         await initAuthFromStorage();
     }
 
@@ -149,7 +171,7 @@ export const apiFetch = async (input, init = {}) => {
     headers.set('X-Requested-With', 'XMLHttpRequest');
 
     const token = _authToken;
-    if (token) {
+    if (token && !isTokenExpired(token)) {
         headers.set('Authorization', `Bearer ${token}`);
     }
 

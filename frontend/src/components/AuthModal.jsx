@@ -224,6 +224,8 @@ const AuthModal = ({ onLogin }) => {
                 <form onSubmit={handleSubmit} className="auth-form">
                     <input
                         type="text"
+                        name="username"
+                        autoComplete="username"
                         className="auth-input"
                         placeholder="Username or Email"
                         aria-label="Username or Email"
@@ -234,6 +236,8 @@ const AuthModal = ({ onLogin }) => {
                     {isRegister && (
                         <input
                             type="email"
+                            name="email"
+                            autoComplete="email"
                             className="auth-input"
                             placeholder="Email"
                             aria-label="Email"
@@ -244,6 +248,8 @@ const AuthModal = ({ onLogin }) => {
                     )}
                     <input
                         type="password"
+                        name="password"
+                        autoComplete={isRegister ? 'new-password' : 'current-password'}
                         className="auth-input"
                         placeholder="Password"
                         aria-label="Password"
