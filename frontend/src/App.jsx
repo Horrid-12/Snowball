@@ -1931,6 +1931,7 @@ function App() {
     // Other platforms (and wide Android viewports) show one combined page.
     const statsOnlyOnStatsTab = isNativeAndroid && isMobile;
     const showStatsInHeader = showStats && (!statsOnlyOnStatsTab || activeTab === 'heatmap');
+    const displayName = user?.appearance_settings?.onboarding?.profile?.displayName || user?.username || '';
 
     const setShowHeatmap = useCallback(
         (updater) => {
@@ -2727,15 +2728,16 @@ function App() {
                     }}
                 >
                     <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '0.4rem' : '0.6rem' }}>
-                            <SnowballMark size={isMobile ? 26 : 34} />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '0.3rem' : '0.6rem' }}>
+                            <SnowballMark size={isMobile ? 24 : 34} />
                             <h1
                                 style={{
-                                    fontSize: isMobile ? '1.5rem' : '2rem',
+                                    fontSize: isMobile ? '1.4rem' : '2rem',
                                     fontWeight: '800',
                                     letterSpacing: '-1px',
                                     color: 'var(--text-primary)',
-                                    margin: 0
+                                    margin: 0,
+                                    whiteSpace: 'nowrap'
                                 }}
                             >
                                 Snowball.
@@ -2745,12 +2747,12 @@ function App() {
                                     style={{
                                         display: 'inline-flex',
                                         alignItems: 'center',
-                                        gap: isMobile ? '0.25rem' : '0.4rem',
-                                        padding: isMobile ? '0.18rem 0.45rem' : '0.25rem 0.65rem',
+                                        gap: isMobile ? '0.2rem' : '0.4rem',
+                                        padding: isMobile ? '0.14rem 0.4rem' : '0.25rem 0.65rem',
                                         borderRadius: '999px',
                                         background: 'color-mix(in srgb, var(--accent-color) 12%, var(--bg-card))',
                                         border: '1px solid color-mix(in srgb, var(--accent-color) 35%, var(--border-color))',
-                                        marginLeft: isMobile ? '0.2rem' : '0.4rem',
+                                        marginLeft: isMobile ? '0.1rem' : '0.4rem',
                                         flexShrink: 0
                                     }}
                                     title={`Productivity Score: ${isProductivityLoading ? 'Loading' : effectiveDisplayScore.toFixed(1)}`}
@@ -2768,7 +2770,7 @@ function App() {
                                     )}
                                     <span
                                         style={{
-                                            fontSize: isMobile ? '0.95rem' : '1.15rem',
+                                            fontSize: isMobile ? '0.88rem' : '1.15rem',
                                             fontWeight: '800',
                                             color: 'var(--accent-color)',
                                             lineHeight: 1
@@ -2779,6 +2781,54 @@ function App() {
                                 </div>
                             )}
                         </div>
+                        {isMobile && user && (
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                    marginTop: '0.15rem',
+                                    minWidth: 0
+                                }}
+                            >
+                                <span
+                                    style={{
+                                        fontSize: '0.7rem',
+                                        color: 'var(--text-secondary)',
+                                        fontWeight: '600',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap'
+                                    }}
+                                >
+                                    Hi, {displayName}
+                                </span>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+                                    {!isOnline ? (
+                                        <>
+                                            <WifiOff size={10} style={{ color: '#ef4444' }} />
+                                            <span style={{ fontSize: '0.58rem', color: '#ef4444', fontWeight: '700' }}>
+                                                Offline
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Wifi size={10} style={{ color: 'var(--success-color)' }} />
+                                            <span
+                                                style={{
+                                                    fontSize: '0.58rem',
+                                                    color: 'var(--success-color)',
+                                                    fontWeight: '700',
+                                                    opacity: 0.8
+                                                }}
+                                            >
+                                                Online
+                                            </span>
+                                        </>
+                                    )}
+                                </span>
+                            </div>
+                        )}
                         {updatePrompt.available && (
                             <button
                                 type="button"
@@ -2813,7 +2863,7 @@ function App() {
                     </div>
 
                     <div style={{ display: 'flex', gap: isMobile ? '0.5rem' : '1rem', alignItems: 'center' }}>
-                        {user && (
+                        {!isMobile && user && (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
                                     <span
@@ -2825,8 +2875,7 @@ function App() {
                                             whiteSpace: 'nowrap'
                                         }}
                                     >
-                                        Hi,{' '}
-                                        {user.appearance_settings?.onboarding?.profile?.displayName || user.username}
+                                        Hi, {displayName}
                                     </span>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                         {!isOnline ? (
@@ -2835,7 +2884,7 @@ function App() {
                                                 <span
                                                     style={{ fontSize: '0.6rem', color: '#ef4444', fontWeight: '700' }}
                                                 >
-                                                    OFFLINE
+                                                    Offline
                                                 </span>
                                             </>
                                         ) : (
@@ -2849,7 +2898,7 @@ function App() {
                                                         opacity: 0.8
                                                     }}
                                                 >
-                                                    ONLINE
+                                                    Online
                                                 </span>
                                             </>
                                         )}
@@ -2862,7 +2911,7 @@ function App() {
                     <div
                         style={{
                             display: 'flex',
-                            gap: isMobile ? '0.5rem' : '0.75rem',
+                            gap: isMobile ? '0.35rem' : '0.75rem',
                             alignItems: 'center',
                             flexShrink: 0
                         }}
@@ -2985,6 +3034,8 @@ function App() {
                             border: '1px solid var(--border-color)',
                             fontSize: isMobile ? '0.72rem' : '0.8rem',
                             color: 'var(--text-secondary)',
+                            width: isMobile ? '100%' : undefined,
+                            alignSelf: isMobile ? 'stretch' : undefined,
                             maxWidth: '100%',
                             boxSizing: 'border-box',
                             overflowX: 'auto',
