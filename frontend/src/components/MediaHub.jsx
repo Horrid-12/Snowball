@@ -9,6 +9,7 @@ import { isTauriDesktop } from '../config.js';
 import YouTubePanel from './YouTubePanel.jsx';
 import { SkeletonBox, SkeletonCircle } from './Skeletons.jsx';
 import { getCachedSpotifyStatus, setCachedSpotifyStatus, notifySpotifyStatusChanged } from '../utils/spotifyStatus.js';
+import { stripUrlParams } from '../utils/urlParams.js';
 
 const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => {
     const [activeTab, setActiveTab] = useState(() => {
@@ -251,11 +252,11 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
         if (spotifyStatus === 'connected') {
             setMessage({ type: 'success', text: 'Spotify connected successfully!' });
             refreshSpotifyStatus();
-            window.history.replaceState({}, document.title, window.location.pathname);
+            window.history.replaceState(window.history.state, document.title, stripUrlParams(['spotify', 'details']));
             pollTimeouts.current.push(setTimeout(() => setMessage(null), 5000));
         } else if (spotifyStatus === 'error') {
             setMessage({ type: 'error', text: `Spotify connection failed: ${details || 'Unknown error'}` });
-            window.history.replaceState({}, document.title, window.location.pathname);
+            window.history.replaceState(window.history.state, document.title, stripUrlParams(['spotify', 'details']));
             pollTimeouts.current.push(setTimeout(() => setMessage(null), 10000));
         }
 

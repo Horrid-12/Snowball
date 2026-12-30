@@ -766,6 +766,50 @@ html:has(.expanded-notes-overlay, .nb-overlay, .wd-overlay, .settings-overlay, .
     }
 }
 
+.bottom-nav-more-menu {
+    position: fixed;
+    right: max(0.5rem, var(--safe-right));
+    bottom: calc(var(--safe-bottom) + 4.9rem);
+    z-index: 1001;
+    min-width: 10.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.4rem;
+    background: var(--bg-card);
+    border: var(--outline-width) solid var(--outline-color);
+    border-radius: 1rem;
+    box-shadow: var(--shadow-offset) var(--shadow-offset) 0 var(--shadow-color);
+}
+
+@media (min-width: 769px) {
+    .bottom-nav-more-menu {
+        display: none;
+    }
+}
+
+.bottom-nav-more-menu button {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.6rem 0.7rem;
+    border: 2px solid transparent;
+    border-radius: 0.75rem;
+    background: none;
+    color: var(--text-primary);
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.bottom-nav-more-menu button.active {
+    color: var(--nav-active-text);
+    background: var(--nav-active-bg);
+    border-color: var(--outline-color);
+}
+
 .bottom-nav button {
     display: flex;
     flex-direction: column;
@@ -781,7 +825,10 @@ html:has(.expanded-notes-overlay, .nb-overlay, .wd-overlay, .settings-overlay, .
     min-width: 0;
     flex: 1;
     max-width: 100%;
-    transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition:
+        background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+        border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+        color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
     color: var(--text-secondary);
 }
 

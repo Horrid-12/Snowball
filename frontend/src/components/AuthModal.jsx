@@ -29,7 +29,7 @@ const AuthModal = ({ onLogin }) => {
             params.delete('auth_code');
             const query = params.toString();
             window.history.replaceState(
-                {},
+                window.history.state,
                 '',
                 `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
             );

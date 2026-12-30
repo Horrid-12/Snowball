@@ -11,6 +11,7 @@ import { nativeConfirm } from '../utils/confirm.js';
 import { isEventOnDate } from '../utils/eventRecurrence.js';
 import { parseRecurrencePhrase } from '../utils/recurrencePhrase.js';
 import { getReadableTextColor, getTagColor, loadTagColors, normalizeHexColor, parseTags, saveTagColors, syncTagColorsToServer } from '../utils/tagColors.js';
+import { stripUrlParams } from '../utils/urlParams.js';
 import { ListView, ScopeDialog, toDateKey, WeekView } from './CalendarViews.jsx';
 import TagColorInput from './TagColorInput.jsx';
 
@@ -807,14 +808,14 @@ const Calendar = ({ resetOffsetHours = 0 }) => {
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
         if (params.get('gcal') === 'connected') {
-            window.history.replaceState({}, '', window.location.pathname);
+            window.history.replaceState(window.history.state, '', stripUrlParams(['gcal']));
             setNotice('Google Calendar connected!');
             window.dispatchEvent(new Event('snowball-gcal-connected'));
             const t = setTimeout(() => setNotice(''), 6000);
             return () => clearTimeout(t);
         }
         if (params.get('gcal') === 'error') {
-            window.history.replaceState({}, '', window.location.pathname);
+            window.history.replaceState(window.history.state, '', stripUrlParams(['gcal']));
             setNotice('Google Calendar connection failed. Please try again.');
             const t = setTimeout(() => setNotice(''), 8000);
             return () => clearTimeout(t);

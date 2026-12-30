@@ -64,6 +64,7 @@ import {
 } from './utils/spotifyStatus.js';
 import { invalidateMonetTagPaletteCache } from './utils/tagColors.js';
 import { dispatchBackHandlers } from './utils/backNavigation.js';
+import { stripUrlParams } from './utils/urlParams.js';
 import {
     applyThemeTokens,
     DEFAULT_CUSTOM_COLORS,
@@ -167,6 +168,23 @@ const hardRefreshWebApp = async () => {
     window.location.reload();
 };
 
+const NAV_OVERLAY_ROUTES = new Set(['settings', 'history', 'calendar', 'calculator', 'composer', 'friends-panel']);
+const NAV_TAB_ROUTES = new Set(['timer', 'habits', 'heatmap', 'friends']);
+const NAV_ROUTES = new Set(['dashboard', ...NAV_OVERLAY_ROUTES, ...NAV_TAB_ROUTES]);
+
+const readRouteFromLocation = () => {
+    const view = new URLSearchParams(window.location.search).get('view');
+    return view && NAV_ROUTES.has(view) ? view : 'dashboard';
+};
+
+const buildRouteUrl = (routeKey) => {
+    const params = new URLSearchParams(window.location.search);
+    if (routeKey === 'dashboard') params.delete('view');
+    else params.set('view', routeKey);
+    const query = params.toString();
+    return `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+};
+
 // import { Analytics } from '@vercel/analytics/react';
 
 function App() {
@@ -181,7 +199,6 @@ function App() {
         triggerHeatmapRefresh
     } = useAppContext();
     const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
-    const lastAndroidRouteRef = useRef('dashboard');
     const [user, setUser] = useState(null);
     const userRef = useRef(user);
     userRef.current = user;
@@ -197,7 +214,7 @@ function App() {
             params.delete('auth_code');
             const query = params.toString();
             window.history.replaceState(
-                {},
+                window.history.state,
                 '',
                 `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
             );
@@ -315,7 +332,7 @@ function App() {
                     currentParams.delete('auth');
                     const currentQuery = currentParams.toString();
                     window.history.replaceState(
-                        {},
+                        window.history.state,
                         '',
                         `${window.location.pathname}${currentQuery ? `?${currentQuery}` : ''}${window.location.hash}`
                     );
@@ -328,7 +345,7 @@ function App() {
                     setCheckingAuth(false);
                     params.set('auth', 'error');
                     window.history.replaceState(
-                        {},
+                        window.history.state,
                         '',
                         `${window.location.pathname}?${params.toString()}${window.location.hash}`
                     );
@@ -367,7 +384,7 @@ function App() {
             params.delete('auth');
             const query = params.toString();
             window.history.replaceState(
-                {},
+                window.history.state,
                 '',
                 `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
             );
@@ -440,17 +457,21 @@ function App() {
     const [dashboardCards, setDashboardCards] = useState(() => getStoredCardPreferences());
     const [spotifyConnected, setSpotifyConnected] = useState(() => getCachedSpotifyStatus());
 
-    const [showSettings, setShowSettings] = useState(false);
+    const initialRouteRef = useRef(readRouteFromLocation());
+    const initialRoute = initialRouteRef.current;
+    const lastRouteRef = useRef(initialRoute);
+    const routeHistoryReadyRef = useRef(false);
+    const [showSettings, setShowSettings] = useState(initialRoute === 'settings');
     const [showOnboarding, setShowOnboarding] = useState(false);
     const [resumeDismissed, setResumeDismissed] = useState(false);
     const autoOpenedOnboardingRef = useRef(false);
-    const [showHistory, setShowHistory] = useState(false);
-    const [showCalendar, setShowCalendar] = useState(false);
-    const [showCalculator, setShowCalculator] = useState(false);
-    const [showTaskComposer, setShowTaskComposer] = useState(false);
-    const [showFriends, setShowFriends] = useState(false);
+    const [showHistory, setShowHistory] = useState(initialRoute === 'history');
+    const [showCalendar, setShowCalendar] = useState(initialRoute === 'calendar');
+    const [showCalculator, setShowCalculator] = useState(initialRoute === 'calculator');
+    const [showTaskComposer, setShowTaskComposer] = useState(initialRoute === 'composer');
+    const [showFriends, setShowFriends] = useState(initialRoute === 'friends-panel');
 
-    const [activeTab, setActiveTab] = useState('dashboard'); // For mobile 📱
+    const [activeTab, setActiveTab] = useState(() => (NAV_TAB_ROUTES.has(initialRoute) ? initialRoute : 'dashboard')); // For mobile 📱
     const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
     const [isWindowMaximized, setIsWindowMaximized] = useState(false);
     const [isNotesEditorOpen, setIsNotesEditorOpen] = useState(false);
@@ -940,7 +961,11 @@ function App() {
                 setCachedSpotifyStatus(true);
                 setSpotifyConnected(true);
                 notifySpotifyStatusChanged(true);
-                window.history.replaceState({}, document.title, window.location.pathname);
+                window.history.replaceState(
+                    window.history.state,
+                    document.title,
+                    stripUrlParams(['spotify'])
+                );
                 // Return to onboarding so the Integrations phase can show the
                 // connected state instead of landing on the dashboard.
                 try {
@@ -950,7 +975,11 @@ function App() {
                     }
                 } catch {}
             } else if (spotifyStatusParam === 'error') {
-                window.history.replaceState({}, document.title, window.location.pathname);
+                window.history.replaceState(
+                    window.history.state,
+                    document.title,
+                    stripUrlParams(['spotify'])
+                );
                 try {
                     sessionStorage.removeItem('snowball_return_to_onboarding');
                 } catch {}
@@ -1600,6 +1629,13 @@ function App() {
         setPreloadingData(false);
         setCheckingAuth(false);
         setSpotifyConnected(false);
+        setShowSettings(false);
+        setShowHistory(false);
+        setShowCalendar(false);
+        setShowCalculator(false);
+        setShowTaskComposer(false);
+        setShowFriends(false);
+        setActiveTab('dashboard');
         setToken(false);
         setUser(null);
         setTasks([]);
@@ -1963,56 +1999,89 @@ function App() {
         return false;
     }, [closeTransientUi, isMobile, activeTab]);
 
-    useEffect(() => {
-        if (!isNativeAndroid) return;
-
-        const routeKey = showSettings
-            ? 'settings'
-            : showHistory
-              ? 'history'
-              : showCalendar
-                ? 'calendar'
-                : showCalculator
-                  ? 'calculator'
-                  : showTaskComposer
-                    ? 'composer'
-                    : showFriends
-                      ? 'friends-panel'
-                      : isMobile
-                        ? activeTab
-                        : 'dashboard';
-
-        if (!window.history.state?.snowballRoute) {
-            window.history.replaceState({ snowballRoute: 'dashboard' }, '', window.location.pathname);
-        }
-
-        if (routeKey !== 'dashboard' && routeKey !== lastAndroidRouteRef.current) {
-            window.history.pushState({ snowballRoute: routeKey }, '', window.location.pathname);
-        }
-
-        lastAndroidRouteRef.current = routeKey;
-    }, [
-        isNativeAndroid,
-        showSettings,
-        showHistory,
-        showCalendar,
-        showCalculator,
-        showTaskComposer,
-        showFriends,
-        isMobile,
-        activeTab
-    ]);
+    const routeKey = showSettings
+        ? 'settings'
+        : showHistory
+          ? 'history'
+          : showCalendar
+            ? 'calendar'
+            : showCalculator
+              ? 'calculator'
+              : showTaskComposer
+                ? 'composer'
+                : showFriends
+                  ? 'friends-panel'
+                  : isMobile
+                    ? activeTab
+                    : 'dashboard';
 
     useEffect(() => {
-        if (!isNativeAndroid) return;
+        if (!routeHistoryReadyRef.current) {
+            routeHistoryReadyRef.current = true;
+            const currentState = window.history.state || {};
+            const preservePushed =
+                Boolean(currentState.snowballPushed) && currentState.snowballRoute === routeKey;
+            window.history.replaceState(
+                { ...currentState, snowballRoute: routeKey, snowballPushed: preservePushed },
+                '',
+                buildRouteUrl(routeKey)
+            );
+            lastRouteRef.current = routeKey;
+            return;
+        }
 
-        const handlePopState = () => {
-            handleInAppBack();
+        if (routeKey === lastRouteRef.current) return;
+        const previousRoute = lastRouteRef.current;
+        lastRouteRef.current = routeKey;
+        const currentState = window.history.state || {};
+        const currentPushed = Boolean(currentState.snowballPushed);
+        const closingView =
+            (previousRoute !== 'dashboard' && routeKey === 'dashboard') ||
+            (NAV_OVERLAY_ROUTES.has(previousRoute) && !NAV_OVERLAY_ROUTES.has(routeKey));
+
+        if (closingView) {
+            if (currentPushed) {
+                window.history.back();
+            } else {
+                window.history.replaceState(
+                    { ...currentState, snowballRoute: routeKey, snowballPushed: false },
+                    '',
+                    buildRouteUrl(routeKey)
+                );
+            }
+            return;
+        }
+
+        if (NAV_TAB_ROUTES.has(previousRoute) && NAV_TAB_ROUTES.has(routeKey)) {
+            window.history.replaceState({ ...currentState, snowballRoute: routeKey }, '', buildRouteUrl(routeKey));
+            return;
+        }
+
+        window.history.pushState(
+            { ...currentState, snowballRoute: routeKey, snowballPushed: true },
+            '',
+            buildRouteUrl(routeKey)
+        );
+    }, [routeKey]);
+
+    useEffect(() => {
+        const handlePopState = (event) => {
+            const historyRoute = event.state?.snowballRoute;
+            const nextRoute = NAV_ROUTES.has(historyRoute) ? historyRoute : readRouteFromLocation();
+            lastRouteRef.current = nextRoute;
+            setShowSettings(nextRoute === 'settings');
+            setShowHistory(nextRoute === 'history');
+            setShowCalendar(nextRoute === 'calendar');
+            setShowCalculator(nextRoute === 'calculator');
+            setShowTaskComposer(nextRoute === 'composer');
+            setShowFriends(nextRoute === 'friends-panel');
+            if (NAV_TAB_ROUTES.has(nextRoute)) setActiveTab(nextRoute);
+            else if (nextRoute === 'dashboard') setActiveTab('dashboard');
         };
 
         window.addEventListener('popstate', handlePopState);
         return () => window.removeEventListener('popstate', handlePopState);
-    }, [isNativeAndroid, handleInAppBack]);
+    }, []);
 
     useEffect(() => {
         if (!isNativeAndroid) return;
