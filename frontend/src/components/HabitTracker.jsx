@@ -6,6 +6,7 @@ import { useOnline } from '../context/OnlineContext';
 import { db, queueMutation } from '../db/db';
 import { apiFetch } from '../utils/apiClient.js';
 import { HabitRowSkeleton } from './Skeletons.jsx';
+import { nativeConfirm } from '../utils/confirm.js';
 
 const HabitItem = React.memo(({ habit, onToggle, onDelete, onRename }) => {
     const [editing, setEditing] = useState(false);
@@ -46,7 +47,10 @@ const HabitItem = React.memo(({ habit, onToggle, onDelete, onRename }) => {
         }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, minWidth: 0 }}>
                 <button
+                    type="button"
                     onClick={() => onToggle(habit.id)}
+                    aria-label={habit.completedToday ? `Mark ${habit.name} as not done` : `Mark ${habit.name} as done`}
+                    aria-pressed={habit.completedToday}
                     style={{
                         width: '32px',
                         height: '32px',
@@ -85,23 +89,29 @@ const HabitItem = React.memo(({ habit, onToggle, onDelete, onRename }) => {
                                 border: '1px solid var(--accent-color)',
                                 background: 'var(--bg-primary)',
                                 color: 'var(--text-primary)',
-                                outline: 'none',
                                 minWidth: 0,
                                 maxWidth: '100%',
                                 boxSizing: 'border-box'
                             }}
                         />
-                        <button onClick={handleSave} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--success-color)', padding: '4px', display: 'flex' }}>
+                        <button type="button" onClick={handleSave} aria-label="Save habit name" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--success-color)', padding: '4px', display: 'flex' }}>
                             <CheckSave size={16} />
                         </button>
-                        <button onClick={handleCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', padding: '4px', display: 'flex' }}>
+                        <button type="button" onClick={handleCancel} aria-label="Cancel renaming habit" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', padding: '4px', display: 'flex' }}>
                             <X size={16} />
                         </button>
                     </div>
                 ) : (
-                    <span
+                    <button
+                        type="button"
                         onClick={() => { setEditName(habit.name); setEditing(true); }}
+                        title="Rename habit"
                         style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            textAlign: 'left',
+                            fontFamily: 'inherit',
                             fontSize: '0.9rem',
                             fontWeight: '600',
                             color: habit.completedToday ? 'var(--text-secondary)' : 'var(--text-primary)',
@@ -111,12 +121,14 @@ const HabitItem = React.memo(({ habit, onToggle, onDelete, onRename }) => {
                         }}
                     >
                         {habit.name}
-                    </span>
+                    </button>
                 )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0 }}>
                 <button
+                    type="button"
                     onClick={() => onDelete(habit.id)}
+                    aria-label={`Delete habit ${habit.name}`}
                     style={{ color: 'var(--danger-color)', opacity: 0.4, padding: '4px', background: 'none', border: 'none', cursor: 'pointer', display: 'flex' }}
                 >
                     <Trash2 size={16} />
@@ -128,7 +140,7 @@ const HabitItem = React.memo(({ habit, onToggle, onDelete, onRename }) => {
 
 const HabitTracker = () => {
     const isOnline = useOnline();
-    const { globalHabits, habitsLoading, setGlobalHabits, fetchHabits, triggerHeatmapRefresh, sortHabits } = useAppContext();
+    const { globalHabits, habitsLoading, habitsError, setGlobalHabits, fetchHabits, triggerHeatmapRefresh, sortHabits } = useAppContext();
     const [newHabitName, setNewHabitName] = useState('');
     const [_editingHabitId, _setEditingHabitId] = useState(null);
 
@@ -201,7 +213,7 @@ const HabitTracker = () => {
     }, [isOnline, sortHabits, setGlobalHabits, fetchHabits, triggerHeatmapRefresh]);
 
     const handleDeleteHabit = useCallback(async (id) => {
-        if (!window.confirm("Delete this habit?")) return;
+        if (!(await nativeConfirm("Delete this habit?"))) return;
         try {
             setGlobalHabits(prev => sortHabits(prev.filter(h => h.id !== id)));
             await db.habits.delete(id);
@@ -291,7 +303,8 @@ const HabitTracker = () => {
             >
                 <input
                     type="text"
-                    placeholder="Grow yourself..."
+                    aria-label="New habit name"
+                    placeholder="Add a habit"
                     value={newHabitName}
                     onChange={(e) => setNewHabitName(e.target.value)}
                     style={{
@@ -302,12 +315,12 @@ const HabitTracker = () => {
                         border: '1px solid var(--border-color)',
                         background: 'var(--bg-secondary)',
                         color: 'var(--text-primary)',
-                        outline: 'none',
                         minWidth: 0 // Critical fix so it doesn't push the + button outside card
                     }}
                 />
                 <button 
                     type="submit" 
+                    aria-label="Add habit"
                     style={{
                         background: 'var(--btn-primary-bg)',
                         color: 'var(--btn-primary-text)',
@@ -329,6 +342,14 @@ const HabitTracker = () => {
             </form>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {habitsError && (
+                    <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.6rem 0.75rem', borderRadius: '0.75rem', background: 'color-mix(in srgb, var(--danger-color) 10%, var(--bg-secondary))', border: '1px solid var(--danger-color)', fontSize: '0.8rem', color: 'var(--text-primary)' }}>
+                        <span>{habitsError}</span>
+                        <button type="button" onClick={() => fetchHabits()} style={{ background: 'var(--danger-color)', color: '#fff', border: 'none', borderRadius: '0.5rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
+                            Retry
+                        </button>
+                    </div>
+                )}
                 {habitsLoading && globalHabits.length === 0 ? (
                     <>
                         <HabitRowSkeleton />
@@ -346,9 +367,9 @@ const HabitTracker = () => {
                         />
                     ))
                 )}
-                {!habitsLoading && globalHabits.length === 0 && (
+                {!habitsLoading && !habitsError && globalHabits.length === 0 && (
                     <p style={{ textAlign: 'center', fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '1rem 0', opacity: 0.8 }}>
-                        Design your destiny. Add a habit!
+                        No habits yet
                     </p>
                 )}
             </div>

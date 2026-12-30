@@ -94,23 +94,30 @@ export const applyUserProfileLocally = async (authUser) => {
     });
 };
 
-const preloadTasks = async ({ authUser, onTasksLoaded, checkAndResetTasks }) => {
-    const response = await apiFetch(`/api/tasks?_t=${Date.now()}`, { cache: 'no-store' });
-    if (!response.ok) return;
+const preloadTasks = async ({ authUser, onTasksLoaded, onTasksError, checkAndResetTasks }) => {
+    try {
+        const response = await apiFetch(`/api/tasks?_t=${Date.now()}`, { cache: 'no-store' });
+        if (!response.ok) {
+            onTasksError?.('Could not load tasks. Your saved tasks will appear when the server is reachable.');
+            return;
+        }
 
-    const data = await response.json();
-    const taskList = Array.isArray(data) ? data : [];
+        const data = await response.json();
+        const taskList = Array.isArray(data) ? data : [];
 
-    const pendingTaskMutations = await db.outbox.where('type').startsWith('task_').count();
-    if (pendingTaskMutations === 0) {
-        await db.tasks.clear();
+        const pendingTaskMutations = await db.outbox.where('type').startsWith('task_').count();
+        if (pendingTaskMutations === 0) {
+            await db.tasks.clear();
+        }
+        if (taskList.length > 0) {
+            await db.tasks.bulkPut(taskList);
+        }
+
+        onTasksLoaded?.(taskList);
+        await checkAndResetTasks?.(authUser?.reset_offset_hours || 0);
+    } catch (error) {
+        onTasksError?.('Could not load tasks. Check your connection and try again.');
     }
-    if (taskList.length > 0) {
-        await db.tasks.bulkPut(taskList);
-    }
-
-    onTasksLoaded?.(taskList);
-    await checkAndResetTasks?.(authUser?.reset_offset_hours || 0);
 };
 
 const preloadNotes = async () => {
@@ -360,6 +367,7 @@ export const preloadAllUserData = async ({
     fetchHabits,
     fetchStats,
     onTasksLoaded,
+    onTasksError,
     onSpotifyStatusLoaded,
     checkAndResetTasks,
     chunkLoaders = [],
@@ -367,7 +375,7 @@ export const preloadAllUserData = async ({
 }) => {
     const preloadPromise = Promise.allSettled([
         applyUserProfileLocally(authUser),
-        preloadTasks({ authUser, onTasksLoaded, checkAndResetTasks }),
+        preloadTasks({ authUser, onTasksLoaded, onTasksError, checkAndResetTasks }),
         fetchHabits?.(),
         fetchStats?.(),
         preloadNotes(),

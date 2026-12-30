@@ -805,6 +805,7 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
     const [tagColorMap, setTagColorMap] = useState(() => loadTagColors());
     const [studyRefreshKey, setStudyRefreshKey] = useState(0);
     const [studyNow, setStudyNow] = useState(() => Date.now());
+    const [fetchError, setFetchError] = useState(null);
     const resetOffsetHours = Number.isFinite(Number(liveResetOffsetHours))
         ? Number(liveResetOffsetHours)
         : getStoredResetOffsetHours();
@@ -839,6 +840,7 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
                 return;
             }
 
+            let failed = false;
             await Promise.allSettled([
                 apiFetch('/api/activity/heatmap').then(async (res) => {
                     if (res.ok) {
@@ -853,8 +855,10 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
                         setTodayFinalized(isFinal);
                         await db.heatmap.put({ id: 'history', data: map });
                         await db.heatmap.put({ id: 'todayFinalized', data: { date: today, isFinal } });
+                    } else {
+                        failed = true;
                     }
-                }).catch(() => {}),
+                }).catch(() => { failed = true; }),
 
                 apiFetch('/api/tasks/history').then(async (res) => {
                     if (res.ok) {
@@ -862,8 +866,10 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
                         const list = Array.isArray(historyData) ? historyData : [];
                         setArchivedTasks(list);
                         await db.heatmap.put({ id: 'archivedTasks', data: list });
+                    } else {
+                        failed = true;
                     }
-                }).catch(() => {}),
+                }).catch(() => { failed = true; }),
 
                 apiFetch('/api/habits/history').then(async (res) => {
                     if (res.ok) {
@@ -871,11 +877,15 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
                         const list = Array.isArray(hLogs) ? hLogs : [];
                         setHabitLogs(list);
                         await db.heatmap.put({ id: 'habitLogs', data: list });
+                    } else {
+                        failed = true;
                     }
-                }).catch(() => {})
+                }).catch(() => { failed = true; })
             ]);
+            setFetchError(failed ? 'Some activity history could not be loaded.' : null);
         } catch (err) {
             console.error('Failed to fetch activity', err);
+            setFetchError('Could not load activity history. Check your connection and try again.');
             if (fetchRetryRef.current) clearTimeout(fetchRetryRef.current);
             fetchRetryRef.current = setTimeout(() => fetchActivity(), 5000);
         } finally {
@@ -1142,6 +1152,14 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
 
     return (
         <div className="heatmap-card card-container" style={cardStyle}>
+            {fetchError && (
+                <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '1rem', padding: '0.6rem 0.75rem', borderRadius: '0.6rem', border: '1px solid var(--danger-color)', background: 'color-mix(in srgb, var(--danger-color) 10%, var(--bg-secondary))', fontSize: '0.8rem', color: 'var(--text-primary)' }}>
+                    <span>{fetchError}</span>
+                    <button type="button" onClick={() => fetchActivity()} style={{ background: 'var(--danger-color)', color: '#fff', border: 'none', borderRadius: '0.45rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
+                        Retry
+                    </button>
+                </div>
+            )}
             {isMobile ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                     {panels.map((panel) => (
@@ -1175,6 +1193,7 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
                                     justifyContent: 'center'
                                 }}
                                 title="Previous panel"
+                                aria-label="Previous panel"
                             >
                                 <ChevronLeft size={16} />
                             </button>
@@ -1193,6 +1212,7 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
                                     justifyContent: 'center'
                                 }}
                                 title="Next panel"
+                                aria-label="Next panel"
                             >
                                 <ChevronRight size={16} />
                             </button>

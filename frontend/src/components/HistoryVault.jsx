@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Archive, X, CheckSquare, Activity, Calendar, Award, Clock } from 'lucide-react';
 import { useAppContext } from '../context/AppContext.jsx';
 import { calculateProductivityScore, getTodayDateString } from '../utils/productivityScore.js';
@@ -100,6 +100,7 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
     const [activity, setActivity] = useState([]);
     const [timerSessions, setTimerSessions] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [fetchError, setFetchError] = useState(null);
     const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 768);
     const today = getTodayDateString();
 
@@ -127,30 +128,35 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
     // Fetch once on mount. This used to live in an effect keyed on `onClose`,
     // but App passes an inline arrow, so every App re-render produced a new
     // function identity, re-ran the fetch and flashed "Loading archive...".
-    useEffect(() => {
-        const fetchHistory = async () => {
-            setLoading(true);
-            try {
-                const [tasksRes, habitsRes, activityRes, timerRes] = await Promise.all([
-                    apiFetch('/api/tasks/history'),
-                    apiFetch('/api/habits/history'),
-                    apiFetch('/api/activity/history'),
-                    apiFetch('/api/timer/sessions')
-                ]);
+    const fetchHistory = useCallback(async () => {
+        setLoading(true);
+        setFetchError(null);
+        try {
+            const [tasksRes, habitsRes, activityRes, timerRes] = await Promise.all([
+                apiFetch('/api/tasks/history'),
+                apiFetch('/api/habits/history'),
+                apiFetch('/api/activity/history'),
+                apiFetch('/api/timer/sessions')
+            ]);
 
-                if (tasksRes.ok) setTasks(await tasksRes.json());
-                if (habitsRes.ok) setHabits(await habitsRes.json());
-                if (activityRes.ok) setActivity(await activityRes.json());
-                if (timerRes.ok) setTimerSessions(await timerRes.json());
-            } catch (err) {
-                console.error("Failed to fetch history", err);
-            } finally {
-                setLoading(false);
-            }
-        };
+            let failed = false;
+            if (tasksRes.ok) setTasks(await tasksRes.json()); else failed = true;
+            if (habitsRes.ok) setHabits(await habitsRes.json()); else failed = true;
+            if (activityRes.ok) setActivity(await activityRes.json()); else failed = true;
+            if (timerRes.ok) setTimerSessions(await timerRes.json()); else failed = true;
+            if (failed) setFetchError('Some archive data could not be loaded.');
+        } catch (err) {
+            console.error("Failed to fetch history", err);
+            setFetchError('Could not load the archive. Check your connection and try again.');
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
         fetchHistory();
         // Mount-only: intentionally no dependencies (see note above).
-    }, []);
+    }, [fetchHistory]);
 
     useEffect(() => {
         const handleEscape = (e) => {
@@ -257,7 +263,9 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
                         /> History Vault
                     </h2>
                     <button
+                        type="button"
                         onClick={onClose}
+                        aria-label="Close history vault"
                         style={{
                             background: 'none',
                             border: 'none',
@@ -275,6 +283,14 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
                 {renderTabs()}
 
                 <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: '0.25rem' }}>
+                    {fetchError && !loading && (
+                        <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '0.75rem', padding: '0.6rem 0.75rem', borderRadius: '0.6rem', border: '1px solid var(--danger-color)', background: 'color-mix(in srgb, var(--danger-color) 10%, var(--bg-secondary))', fontSize: '0.82rem', color: 'var(--text-primary)' }}>
+                            <span>{fetchError}</span>
+                            <button type="button" onClick={() => fetchHistory()} style={{ background: 'var(--danger-color)', color: '#fff', border: 'none', borderRadius: '0.45rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
+                                Retry
+                            </button>
+                        </div>
+                    )}
                     {loading ? (
                         <div style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem' }}>
                             Loading archive...
@@ -283,7 +299,7 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                             {activeTab === 'tasks' && (() => {
                                 if (tasks.length === 0) {
-                                    return <div style={{ color: 'var(--text-secondary)' }}>No completed tasks found.</div>;
+                                    return fetchError ? null : <div style={{ color: 'var(--text-secondary)' }}>No completed tasks found.</div>;
                                 }
                                 return groupByDay(tasks, (task) => task.date).map(group => (
                                     <div key={group.key || 'no-date'} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -310,7 +326,7 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
 
                             {activeTab === 'habits' && (() => {
                                 if (habits.length === 0) {
-                                    return <div style={{ color: 'var(--text-secondary)' }}>No habit history found.</div>;
+                                    return fetchError ? null : <div style={{ color: 'var(--text-secondary)' }}>No habit history found.</div>;
                                 }
                                 return groupByDay(habits, (log) => log.date).map(group => (
                                     <div key={group.key || 'no-date'} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -389,7 +405,7 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
                                 const sortedDates = Object.values(grouped).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
                                 if (sortedDates.length === 0) {
-                                    return <div style={{ color: 'var(--text-secondary)' }}>No productivity history found.</div>;
+                                    return fetchError ? null : <div style={{ color: 'var(--text-secondary)' }}>No productivity history found.</div>;
                                 }
 
                                 return sortedDates.map(day => (
@@ -419,7 +435,7 @@ const HistoryVault = ({ onClose, tasks: currentTasks = [] }) => {
 
                             {activeTab === 'timer' && (() => {
                                 if (timerSessions.length === 0) {
-                                    return <div style={{ color: 'var(--text-secondary)' }}>No timer history found.</div>;
+                                    return fetchError ? null : <div style={{ color: 'var(--text-secondary)' }}>No timer history found.</div>;
                                 }
                                 // Group sessions by local day, then collapse each day's
                                 // sessions per subject so the card shows that day's time,

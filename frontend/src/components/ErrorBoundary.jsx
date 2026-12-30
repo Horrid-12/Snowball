@@ -38,11 +38,11 @@ class ErrorBoundary extends React.Component {
                     color: '#ef4444',
                     margin: '1rem'
                 }}>
-                    <h3>{isChunkError ? 'New update available' : 'Something went wrong in this section.'}</h3>
+                    <h3>{isChunkError ? 'New update available' : 'This section could not be displayed.'}</h3>
                     <p style={{ fontSize: '0.875rem', marginTop: '0.5rem' }}>
                         {isChunkError
-                            ? 'A new version of the app was deployed. Please reload to load the latest components.'
-                            : getApiErrorMessage(this.state.error, errorMsg || 'Unexpected error')}
+                            ? 'A new version of the app was deployed. Reload to load the latest components.'
+                            : `Try again. If it keeps failing, check your connection or reload the app. (${getApiErrorMessage(this.state.error, errorMsg || 'Unexpected error')})`}
                     </p>
                     <button
                         onClick={() => {

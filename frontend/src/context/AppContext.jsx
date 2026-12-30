@@ -41,6 +41,7 @@ export const AppProvider = ({ children }) => {
     const [heatmapRefreshKey, setHeatmapRefreshKey] = useState(0);
     const [globalHabits, setGlobalHabits] = useState([]);
     const [habitsLoading, setHabitsLoading] = useState(true);
+    const [habitsError, setHabitsError] = useState(null);
     const [lifetimeStats, setLifetimeStats] = useState(null);
     const [todayProductivity, setTodayProductivity] = useState(null);
     const isOnline = useOnline();
@@ -77,9 +78,13 @@ export const AppProvider = ({ children }) => {
                 // Sync cache (use bulkPut to avoid ConstraintError on StrictMode double-mount)
                 await db.habits.clear();
                 await db.habits.bulkPut(sortedHabits);
+                setHabitsError(null);
+            } else {
+                setHabitsError('Could not load habits. Your saved habits will appear when the server is reachable.');
             }
         } catch (err) {
             console.error("Failed to fetch global habits:", err.message);
+            setHabitsError('Could not load habits. Check your connection and try again.');
         } finally {
             setHabitsLoading(false);
         }
@@ -184,6 +189,7 @@ export const AppProvider = ({ children }) => {
             setGlobalHabits([]);
             setLifetimeStats(null);
             setTodayProductivity(null);
+            setHabitsError(null);
             setHabitsLoading(false);
         };
 
@@ -212,6 +218,7 @@ export const AppProvider = ({ children }) => {
         triggerHeatmapRefresh,
         globalHabits,
         habitsLoading,
+        habitsError,
         setGlobalHabits,
         fetchHabits,
         lifetimeStats,
@@ -220,7 +227,7 @@ export const AppProvider = ({ children }) => {
         todayProductivity,
         setTodayProductivity,
         fetchTodayProductivity
-    }), [heatmapRefreshKey, globalHabits, habitsLoading, lifetimeStats, fetchHabits, fetchStats, triggerHeatmapRefresh, todayProductivity, fetchTodayProductivity]);
+    }), [heatmapRefreshKey, globalHabits, habitsLoading, habitsError, lifetimeStats, fetchHabits, fetchStats, triggerHeatmapRefresh, todayProductivity, fetchTodayProductivity]);
 
     return (
         <AppContext.Provider value={contextValue}>

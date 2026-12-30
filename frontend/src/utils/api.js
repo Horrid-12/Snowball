@@ -1,4 +1,4 @@
-export const getApiErrorMessage = (payload, fallback = 'Something went wrong') => {
+export const getApiErrorMessage = (payload, fallback = 'The request failed. Check your connection and try again.') => {
     if (!payload) return fallback;
 
     if (typeof payload === 'string') return payload;

@@ -4,6 +4,7 @@ import { Reorder, useDragControls } from 'framer-motion';
 import { getTagColor, loadTagColors, normalizeHexColor, parseTags, saveTagColors } from '../utils/tagColors.js';
 import TagColorInput from './TagColorInput.jsx';
 import { addRecurrencePeriod, getLocalTodayKey, resolveRecurringTask } from '../utils/taskRecurrence.js';
+import { nativeConfirm } from '../utils/confirm.js';
 
 const getNextOccurrence = (dateStr, recurring) => {
     const nextKey = addRecurrencePeriod(String(dateStr || '').split(' ')[0].split('T')[0], recurring);
@@ -68,7 +69,7 @@ const formatDayLabel = (key, today = new Date()) => {
     return formatted;
 };
 
-const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, onFinalizeProductivity, onReorder }) => {
+const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, onFinalizeProductivity, onReorder, error = null, onRetry, onCreateTask }) => {
     const [selectedTag, setSelectedTag] = useState('');
     const [tagColors, setTagColors] = useState(() => loadTagColors());
     const [sortMode, setSortMode] = useState(() => (
@@ -112,7 +113,10 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
         onTaskUpdate({ ...task, tasksCompleted: newCompleted });
     };
 
-    const handleDelete = (id) => {
+    const handleDelete = async (id) => {
+        const task = resolvedTasks.find((t) => t.id === id);
+        const label = task?.title ? `"${task.title}"` : 'this task';
+        if (!(await nativeConfirm(`Delete ${label}?`))) return;
         onTaskDelete(id);
     };
 
@@ -121,7 +125,7 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
     const handleClearAllInternal = async () => {
         const hasClearableTasks = resolvedTasks.some(t => !t.isSticky && (!t.recurring || t.recurring === 'none'));
         if (!hasClearableTasks) return;
-        if (!window.confirm(`Are you sure you want to clear ALL tasks? This cannot be undone!\n\n${finalizeScoreMessage}`)) return;
+        if (!(await nativeConfirm(`Are you sure you want to clear ALL tasks? This cannot be undone!\n\n${finalizeScoreMessage}`))) return;
         await onFinalizeProductivity?.();
         onClearAll();
     };
@@ -129,17 +133,53 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
     const handleClearCompletedInternal = async () => {
         const completedTasks = resolvedTasks.filter(t => t.tasksCompleted >= t.tasksAllocated && t.tasksAllocated > 0 && !t.isSticky && (!t.recurring || t.recurring === 'none'));
         if (completedTasks.length === 0) return;
-        if (!window.confirm(`Are you sure you want to clear ${completedTasks.length} completed task${completedTasks.length === 1 ? '' : 's'}?\n\n${finalizeScoreMessage}`)) return;
+        if (!(await nativeConfirm(`Are you sure you want to clear ${completedTasks.length} completed task${completedTasks.length === 1 ? '' : 's'}?\n\n${finalizeScoreMessage}`))) return;
         await onFinalizeProductivity?.();
         completedTasks.forEach((t) => {
             onTaskDelete(t.id);
         });
     };
 
+    const renderErrorBanner = () => (
+        error ? (
+            <div role="alert" style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem',
+                padding: '0.6rem 0.75rem', borderRadius: '0.75rem',
+                background: 'color-mix(in srgb, var(--danger-color) 10%, var(--bg-secondary))',
+                border: '1px solid var(--danger-color)', fontSize: '0.8rem', color: 'var(--text-primary)'
+            }}>
+                <span>{error}</span>
+                {onRetry && (
+                    <button
+                        type="button"
+                        onClick={() => onRetry()}
+                        style={{ background: 'var(--danger-color)', color: '#fff', border: 'none', borderRadius: '0.5rem', padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
+                    >
+                        Retry
+                    </button>
+                )}
+            </div>
+        ) : null
+    );
+
     if (!resolvedTasks || resolvedTasks.length === 0) {
         return (
-            <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
-                <p>No tasks yet. Create one above!</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {renderErrorBanner()}
+                {!error && (
+                    <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
+                        <p>No tasks yet</p>
+                        {onCreateTask && (
+                            <button
+                                type="button"
+                                onClick={onCreateTask}
+                                style={{ marginTop: '0.5rem', background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)', border: 'none', borderRadius: '0.75rem', padding: '0.5rem 0.9rem', fontWeight: 600, cursor: 'pointer' }}
+                            >
+                                Create task
+                            </button>
+                        )}
+                    </div>
+                )}
             </div>
         );
     }
@@ -183,6 +223,7 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {renderErrorBanner()}
             {allTags.length > 0 && (
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', paddingBottom: '0.5rem', borderBottom: '1px solid var(--border-color)' }}>
                     <button
@@ -410,7 +451,13 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                 >
                     <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', flex: 1 }}>
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem', paddingTop: '0' }}>
-                            <button onClick={() => onToggleComplete(task)} style={{ color: isComplete ? 'var(--success-color)' : 'var(--text-secondary)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
+                            <button
+                                type="button"
+                                onClick={() => onToggleComplete(task)}
+                                aria-label={isComplete ? `Mark ${localTitle || 'task'} as incomplete` : `Mark ${localTitle || 'task'} as complete`}
+                                aria-pressed={isComplete}
+                                style={{ color: isComplete ? 'var(--success-color)' : 'var(--text-secondary)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                            >
                                 {isComplete ? <CheckCircle2 size={18} /> : <Circle size={18} />}
                             </button>
                         </div>
@@ -534,6 +581,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                         }}
                         style={{ color: localRecurring !== 'none' ? 'var(--accent-color)' : 'var(--text-secondary)', opacity: localRecurring !== 'none' ? 1 : 0.4, background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'flex', alignItems: 'center', gap: '0.15rem' }}
                         title={localRecurring === 'none' ? 'No Recurrence' : `Recurs: ${localRecurring}`}
+                        aria-label={localRecurring === 'none' ? 'Set task recurrence' : `Task recurrence: ${localRecurring}. Change recurrence`}
                     >
                         <Repeat size={14} />
                         {localRecurring !== 'none' && (
@@ -551,6 +599,8 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                         }}
                         style={{ color: localIsPinned ? 'var(--accent-color)' : 'var(--text-secondary)', opacity: localIsPinned ? 1 : 0.4, background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem' }}
                         title="Pin to Top"
+                        aria-label={localIsPinned ? 'Unpin task' : 'Pin task to top'}
+                        aria-pressed={localIsPinned}
                     >
                         <Pin size={14} />
                     </button>
@@ -562,10 +612,16 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                         }}
                         style={{ color: localIsSticky ? 'var(--accent-color)' : 'var(--text-secondary)', opacity: localIsSticky ? 1 : 0.4, background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem' }}
                         title="Sticky (Immune to Clear All)"
+                        aria-label={localIsSticky ? 'Allow task to be cleared' : 'Keep task when clearing all'}
+                        aria-pressed={localIsSticky}
                     >
                         <Lock size={14} />
                     </button>
-                    <button onClick={() => onDelete(task.id)} style={{ color: 'var(--danger-color)', fontSize: '0.7rem', background: 'none', border: 'none', cursor: 'pointer', marginLeft: '0.2rem' }}>
+                    <button
+                        type="button"
+                        onClick={() => onDelete(task.id)}
+                        style={{ color: 'var(--danger-color)', fontSize: '0.7rem', background: 'none', border: 'none', borderLeft: '1px solid var(--border-color)', cursor: 'pointer', marginLeft: '0.4rem', paddingLeft: '0.5rem' }}
+                    >
                         Delete
                     </button>
                 </div>
@@ -589,6 +645,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                                         </select>
                                         <input
                                             value={localTags}
+                                            aria-label="Task subjects"
                                             placeholder="Subjects..."
                                             onChange={(e) => {
                                                 setLocalTags(e.target.value);
@@ -603,6 +660,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                                     </div>
                                     <input
                                         value={localTitle}
+                                        aria-label="Task title"
                                         onChange={(e) => {
                                             setLocalTitle(e.target.value);
                                             handleLocalUpdate({ ...task, title: e.target.value });
@@ -619,6 +677,7 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                                     />
                                     <textarea
                                         value={localDesc}
+                                        aria-label="Task description"
                                         placeholder="Add a description..."
                                         onChange={(e) => {
                                             setLocalDesc(e.target.value);
@@ -701,7 +760,8 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                             const combined = localDate ? `${localDate}${e.target.value ? ` ${e.target.value}` : ''}` : '';
                             handleLocalUpdate({ ...task, date: combined });
                         }}
-                        style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'transparent', border: 'none', padding: 0, width: '45px', outline: 'none' }}
+                        aria-label="Task time (HH:MM)"
+                        style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'transparent', border: 'none', padding: 0, width: '45px' }}
                     />
                 </div>
 

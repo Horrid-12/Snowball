@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
     CalendarDays, ChevronDown, ChevronUp,
-    Repeat, Plus, ExternalLink, Timer, Sparkles
+    Repeat, Plus, ExternalLink, Timer
 } from 'lucide-react';
 import { apiFetch } from '../utils/apiClient.js';
 import { db } from '../db/db';
@@ -20,6 +20,7 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
 
     const [events, setEvents] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [fetchError, setFetchError] = useState(null);
     const [tagColors, setTagColors] = useState(() => loadTagColors());
 
     useEffect(() => {
@@ -36,10 +37,16 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
                     await db.calendarEvents.clear();
                     if (data.length > 0) await db.calendarEvents.bulkPut(data);
                     await db.profile.put({ id: 'calendarEventsMeta', syncedAt: Date.now() });
+                    setFetchError(null);
+                } else if (res && !res.ok) {
+                    setFetchError('Could not load calendar events.');
                 }
+            } else {
+                setFetchError('Could not load calendar events.');
             }
         } catch (err) {
             console.error('Failed to fetch calendar events in summary card:', err);
+            setFetchError('Could not load calendar events. Check your connection.');
         } finally {
             setLoading(false);
         }
@@ -151,85 +158,102 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
         >
             {/* Header with Title, D-Day counter pill, and Collapse trigger */}
             <div
-                onClick={() => setIsExpanded(!isExpanded)}
                 style={{
                     padding: '0.75rem 1rem',
                     background: 'var(--bg-secondary)',
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    cursor: 'pointer',
                     borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none',
                     gap: '0.5rem'
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
-                    <CalendarDays size={16} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
-                    <h3
-                        style={{
-                            fontSize: '0.85rem',
-                            color: 'var(--text-secondary)',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.05em',
-                            margin: 0,
-                            fontWeight: '600',
-                            whiteSpace: 'nowrap'
-                        }}
-                    >
-                        Schedule
-                    </h3>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
-                    {nearestDDay && (
-                        <div
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                if (onOpenCalendar) onOpenCalendar();
-                            }}
-                            title={`D-Day: ${nearestDDay.title} (${String(nearestDDay.event_date).slice(0, 10)})`}
+                <button
+                    type="button"
+                    onClick={() => setIsExpanded(!isExpanded)}
+                    aria-expanded={isExpanded}
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.5rem',
+                        flex: 1,
+                        minWidth: 0,
+                        padding: 0,
+                        border: 'none',
+                        background: 'none',
+                        color: 'inherit',
+                        cursor: 'pointer',
+                        textAlign: 'left'
+                    }}
+                >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
+                        <CalendarDays size={16} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
+                        <h3
                             style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '0.35rem',
-                                padding: '2px 8px',
-                                borderRadius: '999px',
-                                fontSize: '0.72rem',
-                                fontWeight: '700',
-                                cursor: 'pointer',
-                                background:
-                                    nearestDDay.diff === 0
-                                        ? 'rgba(239, 68, 68, 0.15)'
-                                        : 'rgba(var(--accent-rgb), 0.12)',
-                                border:
-                                    nearestDDay.diff === 0
-                                        ? '1px solid rgba(239, 68, 68, 0.35)'
-                                        : '1px solid rgba(var(--accent-rgb), 0.25)',
-                                color: nearestDDay.diff === 0 ? 'var(--status-overdue)' : 'var(--accent-color)',
-                                transition: 'all 0.15s ease'
+                                fontSize: '0.85rem',
+                                color: 'var(--text-secondary)',
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.05em',
+                                margin: 0,
+                                fontWeight: '600',
+                                whiteSpace: 'nowrap'
                             }}
                         >
-                            <Timer size={12} />
-                            <span>{nearestDDay.dText}</span>
-                            <span style={{ opacity: 0.4 }}>|</span>
-                            <span
-                                style={{
-                                    maxWidth: '90px',
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    color: 'var(--text-primary)'
-                                }}
-                            >
-                                {nearestDDay.title}
-                            </span>
-                        </div>
-                    )}
-
-                    <div style={{ display: 'flex', alignItems: 'center', color: 'var(--text-secondary)' }}>
+                            Schedule
+                        </h3>
+                    </span>
+                    <span style={{ display: 'flex', alignItems: 'center', color: 'var(--text-secondary)' }}>
                         {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                    </div>
-                </div>
+                    </span>
+                </button>
+
+                {nearestDDay && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            if (onOpenCalendar) onOpenCalendar();
+                        }}
+                        title={`D-Day: ${nearestDDay.title} (${String(nearestDDay.event_date).slice(0, 10)})`}
+                        aria-label={`Open calendar for D-Day ${nearestDDay.title}`}
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            fontSize: '0.72rem',
+                            fontWeight: '700',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                            background:
+                                nearestDDay.diff === 0
+                                    ? 'rgba(239, 68, 68, 0.15)'
+                                    : 'rgba(var(--accent-rgb), 0.12)',
+                            border:
+                                nearestDDay.diff === 0
+                                    ? '1px solid rgba(239, 68, 68, 0.35)'
+                                    : '1px solid rgba(var(--accent-rgb), 0.25)',
+                            color: nearestDDay.diff === 0 ? 'var(--status-overdue)' : 'var(--accent-color)',
+                            transition: 'border-color 0.15s ease, background-color 0.15s ease'
+                        }}
+                    >
+                        <Timer size={12} />
+                        <span>{nearestDDay.dText}</span>
+                        <span style={{ opacity: 0.4 }}>|</span>
+                        <span
+                            style={{
+                                maxWidth: '90px',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                color: 'var(--text-primary)'
+                            }}
+                        >
+                            {nearestDDay.title}
+                        </span>
+                    </button>
+                )}
             </div>
 
             {/* Expanded Body */}
@@ -261,6 +285,15 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
                         </div>
                     </div>
 
+                    {fetchError && (
+                        <div role="alert" style={{ margin: '0.6rem 1rem 0', padding: '0.55rem 0.7rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', borderRadius: '0.6rem', border: '1px solid var(--danger-color)', background: 'color-mix(in srgb, var(--danger-color) 10%, var(--bg-secondary))', fontSize: '0.78rem', color: 'var(--text-primary)' }}>
+                            <span>{fetchError}</span>
+                            <button type="button" onClick={() => fetchEvents()} style={{ background: 'var(--danger-color)', color: '#fff', border: 'none', borderRadius: '0.45rem', padding: '0.3rem 0.55rem', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
+                                Retry
+                            </button>
+                        </div>
+                    )}
+
                     {/* Today's Events Timeline */}
                     <div
                         style={{
@@ -290,21 +323,23 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
                                 </div>
                             </div>
                         ) : todayEvents.length === 0 ? (
-                            <div
-                                style={{
-                                    padding: '1.25rem 0.5rem',
-                                    textAlign: 'center',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    alignItems: 'center',
-                                    gap: '0.4rem'
-                                }}
-                            >
-                                <Sparkles size={20} style={{ color: 'var(--text-secondary)', opacity: 0.6 }} />
-                                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                                    No events scheduled for today
-                                </span>
-                            </div>
+                            fetchError ? null : (
+                                <div
+                                    style={{
+                                        padding: '1.25rem 0.5rem',
+                                        textAlign: 'center',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        alignItems: 'center',
+                                        gap: '0.4rem'
+                                    }}
+                                >
+                                    <CalendarDays size={20} style={{ color: 'var(--text-secondary)', opacity: 0.6 }} />
+                                    <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                                        No events scheduled for today
+                                    </span>
+                                </div>
+                            )
                         ) : (
                             todayEvents.map((ev) => {
                                 const parsedTags = parseTags(ev.tags);
@@ -312,11 +347,13 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
                                 const isRecurring = /FREQ=/.test(String(ev.recurrence_rule || ''));
 
                                 return (
-                                    <div
+                                    <button
+                                        type="button"
                                         key={ev.id || ev.google_event_id || ev.title}
                                         onClick={() => {
                                             if (onOpenCalendar) onOpenCalendar();
                                         }}
+                                        aria-label={`Open calendar for event ${ev.title}`}
                                         style={{
                                             display: 'flex',
                                             alignItems: 'flex-start',
@@ -326,6 +363,9 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
                                             background: 'var(--bg-primary)',
                                             border: '1px solid var(--border-color)',
                                             cursor: 'pointer',
+                                            width: '100%',
+                                            textAlign: 'left',
+                                            color: 'inherit',
                                             transition: 'border-color 0.15s ease'
                                         }}
                                         onMouseEnter={(e) => {
@@ -402,7 +442,7 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
                                                 </div>
                                             )}
                                         </div>
-                                    </div>
+                                    </button>
                                 );
                             })
                         )}
