@@ -180,7 +180,7 @@ const AuthModal = ({ onLogin }) => {
 
             <div className="auth-card card-container">
                 <div className="auth-heading">
-                    <span className="auth-kicker">{isRegister ? 'Join the avalanche' : 'Welcome back'}</span>
+                    <span className="auth-kicker">{isRegister ? 'New account' : 'Sign in'}</span>
                     <h2 className="auth-title">{isRegister ? 'Create Account' : 'Welcome to Snowball'}</h2>
                     <p className="auth-subtitle">
                         {isRegister

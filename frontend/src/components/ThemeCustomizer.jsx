@@ -1,4 +1,4 @@
-import { AlertTriangle, Palette, RotateCcw, Sparkles } from 'lucide-react';
+import { AlertTriangle, Palette, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
     DEFAULT_CUSTOM_COLORS,
@@ -568,7 +568,7 @@ const ThemeCustomizer = ({
                     <h3
                         style={{ fontSize: '0.95rem', margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem' }}
                     >
-                        <Sparkles size={15} style={{ color: 'var(--accent-color)' }} /> Live preview
+                        <Palette size={15} style={{ color: 'var(--accent-color)' }} /> Live preview
                     </h3>
                     <span
                         style={{

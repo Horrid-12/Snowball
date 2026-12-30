@@ -1,4 +1,4 @@
-import { Globe2, Sparkles, UserRound } from 'lucide-react';
+import { Globe2, UserRound } from 'lucide-react';
 import { PROFILE_ICON_PRESETS, ProfileIcon } from '../../utils/profileIcons.jsx';
 import PhaseLayout from '../components/PhaseLayout.jsx';
 import SetupCard from '../components/SetupCard.jsx';
@@ -127,7 +127,7 @@ export default function ProfileSetup({ state, update, errors }) {
 
                 <section className="onboarding-panel">
                     <div className="onboarding-panel-title">
-                        <Sparkles size={18} />
+                        <UserRound size={18} />
                         <div>
                             <h3>What will you use Snowball for?</h3>
                             <p>Pick everything that applies. This drives module recommendations, not restrictions.</p>

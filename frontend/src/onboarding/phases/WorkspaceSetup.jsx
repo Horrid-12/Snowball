@@ -1,6 +1,7 @@
 import {
     BarChart2,
     Calendar,
+    Check,
     CheckSquare,
     Clock,
     FileText,
@@ -9,7 +10,6 @@ import {
     Music,
     Repeat,
     Settings,
-    Sparkles,
     Tags,
     Video
 } from 'lucide-react';
@@ -106,7 +106,7 @@ export default function WorkspaceSetup({ state, update, errors, spotifyConnected
                         </p>
                     </div>
                     <button type="button" className="onboarding-small-button" onClick={applyRecommendations}>
-                        <Sparkles size={14} /> Use recommended
+                        <Check size={14} /> Use recommended
                     </button>
                 </div>
 

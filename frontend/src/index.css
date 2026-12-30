@@ -454,7 +454,7 @@ button {
     font-family: inherit;
     border: none;
     background: none;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease;
 }
 
 input,
@@ -564,7 +564,7 @@ html:has(.expanded-notes-overlay, .nb-overlay, .wd-overlay, .settings-overlay, .
     border-radius: 2rem;
     border: var(--border-subtle) solid var(--border-color);
     font-size: var(--meta-size);
-    transition: all 0.2s ease;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .metadata-item:hover {
