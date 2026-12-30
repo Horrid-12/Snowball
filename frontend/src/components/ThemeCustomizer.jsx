@@ -80,9 +80,7 @@ const TokenRow = ({ token, value, isOverridden, onChange, onReset, preview }) =>
                             <span
                                 style={{
                                     fontSize: '0.56rem',
-                                    fontWeight: 800,
-                                    letterSpacing: '0.05em',
-                                    textTransform: 'uppercase',
+                                    fontWeight: 700,
                                     padding: '0.05rem 0.35rem',
                                     borderRadius: '999px',
                                     background: 'color-mix(in srgb, var(--accent-color) 20%, transparent)',
@@ -272,13 +270,12 @@ const MiniPreview = ({ tokens, themeStyle, visualIntensity }) => {
                 >
                     <span
                         style={{
-                            fontSize: '0.55rem',
-                            fontWeight: 800,
-                            letterSpacing: '0.06em',
+                            fontSize: '0.62rem',
+                            fontWeight: 700,
                             color: 'var(--text-secondary)'
                         }}
                     >
-                        FOCUS
+                        Focus
                     </span>
                     <span
                         style={{
@@ -632,10 +629,8 @@ const ThemeCustomizer = ({
                                         <span
                                             style={{
                                                 fontSize: '0.58rem',
-                                                fontWeight: 800,
-                                                color: 'var(--accent-color)',
-                                                textTransform: 'uppercase',
-                                                letterSpacing: '0.05em'
+                                                fontWeight: 700,
+                                                color: 'var(--accent-color)'
                                             }}
                                         >
                                             Active
@@ -724,10 +719,8 @@ const ThemeCustomizer = ({
                                         <span
                                             style={{
                                                 fontSize: '0.58rem',
-                                                fontWeight: 800,
-                                                color: 'var(--accent-color)',
-                                                textTransform: 'uppercase',
-                                                letterSpacing: '0.05em'
+                                                fontWeight: 700,
+                                                color: 'var(--accent-color)'
                                             }}
                                         >
                                             Active
@@ -890,10 +883,8 @@ const ThemeCustomizer = ({
                                                 <span
                                                     style={{
                                                         fontSize: '0.58rem',
-                                                        fontWeight: 800,
-                                                        color: 'var(--accent-color)',
-                                                        textTransform: 'uppercase',
-                                                        letterSpacing: '0.05em'
+                                                        fontWeight: 700,
+                                                        color: 'var(--accent-color)'
                                                     }}
                                                 >
                                                     Active

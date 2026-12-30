@@ -500,7 +500,7 @@ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                                 border: `2px solid ${formData.is_all_day ? 'var(--accent-color)' : 'var(--text-secondary)'}`,
                                 backgroundColor: formData.is_all_day ? 'var(--accent-color)' : 'transparent',
                                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                flexShrink: 0, boxSizing: 'border-box', transition: 'all 0.15s ease'
+                                flexShrink: 0, boxSizing: 'border-box', transition: 'background-color 0.15s ease, border-color 0.15s ease'
                             }}>
                                 {formData.is_all_day && <Check size={13} color="var(--on-accent)" strokeWidth={3} />}
                             </div>
@@ -684,7 +684,7 @@ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                                     border: `2px solid ${formData.is_dday ? 'var(--accent-color)' : 'var(--text-secondary)'}`,
                                     backgroundColor: formData.is_dday ? 'var(--accent-color)' : 'transparent',
                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    flexShrink: 0, boxSizing: 'border-box', transition: 'all 0.15s ease'
+                                    flexShrink: 0, boxSizing: 'border-box', transition: 'background-color 0.15s ease, border-color 0.15s ease'
                                 }}>
                                     {formData.is_dday && <Check size={13} color="var(--on-accent)" strokeWidth={3} />}
                                 </div>

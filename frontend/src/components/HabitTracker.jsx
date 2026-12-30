@@ -62,7 +62,7 @@ const HabitItem = React.memo(({ habit, onToggle, onDelete, onRename }) => {
                         justifyContent: 'center',
                         color: habit.completedToday ? 'var(--on-habit)' : 'transparent',
                         cursor: 'pointer',
-                        transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                        transition: 'background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1), color 0.2s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                         transform: habit.completedToday ? 'scale(1.05)' : 'scale(1)',
                         flexShrink: 0
                     }}

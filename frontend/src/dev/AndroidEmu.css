@@ -172,7 +172,6 @@ html.ae-active body {
     font-family: inherit;
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.09em;
     cursor: pointer;
     box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.8);
     transition:
@@ -228,11 +227,9 @@ html.ae-active body {
 }
 
 .ae-panel-title {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.14em;
     color: #93c5fd;
-    text-transform: uppercase;
 }
 
 .ae-panel-close {
@@ -269,10 +266,8 @@ html.ae-active body {
     display: block;
     margin-bottom: 5px;
     color: #64748b;
-    font-size: 9.5px;
+    font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
 }
 
 .ae-presets {
@@ -290,7 +285,7 @@ html.ae-active body {
     font-family: inherit;
     font-size: 10px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .ae-preset:hover {
@@ -380,7 +375,7 @@ html.ae-active body {
     font-family: inherit;
     font-size: 10px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .ae-restart:hover {
@@ -534,17 +529,15 @@ html.ae-active body {
 
 .ae-island-status {
     color: #a78bfa;
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
 }
 
 .ae-island-live {
-    width: 6px;
-    height: 6px;
+    width: 12px;
+    height: 4px;
     margin-left: auto;
-    border-radius: 50%;
+    border-radius: 999px;
     background: #e5ff64;
     box-shadow: 0 0 8px rgba(229, 255, 100, 0.75);
 }

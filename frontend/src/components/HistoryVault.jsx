@@ -78,8 +78,8 @@ const groupByDay = (items, getValue, direction = 'desc') => {
 const DayHeading = ({ label, count, unit = 'entry', detail = '' }) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
         <span style={{
-            fontSize: '0.7rem', fontWeight: 800, letterSpacing: '0.06em',
-            textTransform: 'uppercase', color: 'var(--text-secondary)', whiteSpace: 'nowrap'
+            fontSize: '0.74rem', fontWeight: 700,
+            color: 'var(--text-secondary)', whiteSpace: 'nowrap'
         }}>
             {label}
         </span>

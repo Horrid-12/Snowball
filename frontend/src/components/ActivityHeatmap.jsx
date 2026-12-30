@@ -16,17 +16,6 @@ import { buildDailySeries, buildWeekdayAverages, computeStreaks, summarizeSeries
 import { StatSection, SummaryRow, TrendChart, WeekdayBars } from './StatCharts.jsx';
 import { ActivityHeatmapSkeleton } from './Skeletons.jsx';
 
-const chartPalette = [
-    '#3b82f6',
-    '#10b981',
-    '#f59e0b',
-    '#ef4444',
-    '#8b5cf6',
-    '#06b6d4',
-    '#f97316',
-    '#84cc16',
-];
-
 const buildLast7Days = (activity, today, currentDisplayScore, todayFinalized) => {
     const days = [];
     const [year, month, day] = String(today).split('-').map(Number);
@@ -1009,9 +998,9 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
         const total = all.reduce((sum, item) => sum + item.count, 0);
         const top = all.slice(0, 6);
         const restCount = total - top.reduce((sum, item) => sum + item.count, 0);
-        const items = top.map((item, index) => ({
+        const items = top.map((item) => ({
             ...item,
-            color: getTagColor(item.tag, tagColorMap) || chartPalette[index % chartPalette.length]
+            color: getTagColor(item.tag, tagColorMap)
         }));
         if (restCount > 0) items.push({ tag: 'Other', count: restCount, color: 'var(--text-secondary)' });
         return { slices: buildPieSlices(items), total };
@@ -1164,7 +1153,7 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                     {panels.map((panel) => (
                         <div key={panel.key}>
-                            <h3 style={{ margin: '0 0 1rem 0', fontSize: '0.875rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            <h3 style={{ margin: '0 0 1rem 0', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                                 {panel.title}
                             </h3>
                             {panel.content}
@@ -1174,7 +1163,7 @@ const ActivityHeatmap = ({ tasks = [], resetOffsetHours: liveResetOffsetHours })
             ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
-                        <h3 style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        <h3 style={{ margin: 0, fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                             {activePanel.title}
                         </h3>
                         <div style={{ display: 'flex', gap: '0.5rem' }}>

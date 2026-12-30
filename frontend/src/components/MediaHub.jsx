@@ -695,7 +695,7 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                                 style={{
                                     display: 'flex', gap: '0.75rem', alignItems: 'center', padding: '0.4rem',
                                     borderRadius: '0.4rem', background: 'rgba(255,255,255,0.03)', border: '1px solid transparent',
-                                    textAlign: 'left', cursor: 'pointer', transition: 'all 0.2s'
+                                    textAlign: 'left', cursor: 'pointer', transition: 'background-color 0.2s ease, border-color 0.2s ease'
                                 }}
                                 onMouseEnter={(e) => e.currentTarget.style.borderColor = 'rgba(29,185,84,0.3)'}
                                 onMouseLeave={(e) => e.currentTarget.style.borderColor = 'transparent'}
@@ -730,7 +730,7 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                                 }} 
                                 style={{ 
                                     background: 'transparent', color: '#1DB954', border: '1px solid rgba(29, 185, 84, 0.3)', 
-                                    padding: '0.4rem 0.8rem', borderRadius: '1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', transition: 'all 0.2s', fontSize: '0.75rem', fontWeight: 'bold', textDecoration: 'none'
+                                    padding: '0.4rem 0.8rem', borderRadius: '1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', transition: 'background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease', fontSize: '0.75rem', fontWeight: 'bold', textDecoration: 'none'
                                 }} 
                                 onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(29, 185, 84, 0.1)'}
                                 onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
@@ -770,7 +770,7 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                                             id={`lyric-${i}`}
                                             style={{ 
                                                 padding: '0.25rem 0', 
-                                                transition: 'all 0.3s',
+                                                transition: 'opacity 0.3s ease, transform 0.3s ease',
                                                 opacity: i === currentLyricIndex ? 1 : 0.4,
                                                 transform: i === currentLyricIndex ? 'scale(1.05)' : 'scale(1)',
                                                 fontWeight: i === currentLyricIndex ? 'bold' : 'normal',

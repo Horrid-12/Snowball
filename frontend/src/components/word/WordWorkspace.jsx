@@ -991,7 +991,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-image-tools button { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; border: none; border-radius: 4px; background: transparent; color: #374151; cursor: pointer; }
                 .wd-image-tools button:hover { background: #e5e7eb; }
                 .wd-outline { flex: 1; min-height: 0; overflow-y: auto; padding: 0.75rem; }
-                .wd-outline h4 { margin: 0 0 0.45rem; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); }
+                .wd-outline h4 { margin: 0 0 0.45rem; font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); }
                 .wd-outline-item { display: block; width: 100%; text-align: left; background: transparent; border: none; color: var(--text-secondary); font-size: 0.76rem; padding: 0.28rem 0.4rem; border-radius: 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
                 .wd-outline-item:hover { background: var(--bg-card); color: var(--text-primary); }
                 @media print {

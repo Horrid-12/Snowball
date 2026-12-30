@@ -117,7 +117,7 @@ export const WeekView = ({ currentDate, getEventsForDate, getEventColor, onEdit,
                             fontWeight: 700,
                             marginBottom: '4px'
                         }}>
-                            <div style={{ fontSize: '0.6rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)' }}>
+                            <div style={{ fontSize: '0.64rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                                 {WEEKDAYS[day.getDay()]}
                             </div>
                             <div style={{ fontSize: '0.95rem', lineHeight: 1.2 }}>{day.getDate()}</div>

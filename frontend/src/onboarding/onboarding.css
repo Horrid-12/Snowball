@@ -237,10 +237,8 @@ html:has(.onboarding-overlay) body {
 
 .onboarding-eyebrow {
     color: var(--accent-color);
-    font-size: 0.7rem;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 0.75rem;
+    font-weight: 700;
 }
 
 .onboarding-phase-head h2 {
@@ -519,9 +517,8 @@ button.setup-card:hover:not(:disabled) {
     border-radius: 999px;
     background: var(--bg-secondary);
     color: var(--text-secondary);
-    font-size: 0.62rem;
-    font-weight: 800;
-    text-transform: uppercase;
+    font-size: 0.66rem;
+    font-weight: 700;
 }
 
 .setup-summary-grid {
@@ -623,9 +620,9 @@ button.setup-card:hover:not(:disabled) {
 }
 
 .onboarding-tag-dot {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
+    width: 14px;
+    height: 6px;
+    border-radius: 999px;
     border: 1px solid var(--border-color);
     flex-shrink: 0;
 }
@@ -823,10 +820,8 @@ button.setup-card:hover:not(:disabled) {
 
 .theme-preview-kicker {
     color: var(--text-secondary);
-    font-size: 0.66rem;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 0.7rem;
+    font-weight: 700;
 }
 
 .theme-preview-card h4 {
@@ -944,19 +939,14 @@ button.setup-card:hover:not(:disabled) {
 }
 
 .onboarding-dashboard-card-icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 0.5rem;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    background: var(--bg-secondary);
     color: var(--text-secondary);
 }
 
 .onboarding-dashboard-card-icon[data-enabled="true"] {
-    background: color-mix(in srgb, var(--accent-color) 15%, transparent);
     color: var(--accent-color);
 }
 
@@ -1093,10 +1083,8 @@ button.setup-card:hover:not(:disabled) {
 
 .device-capability span {
     color: var(--text-secondary);
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    font-weight: 800;
+    font-size: 0.72rem;
+    font-weight: 700;
 }
 
 .device-capability strong {

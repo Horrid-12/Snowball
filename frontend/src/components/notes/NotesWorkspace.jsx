@@ -3121,7 +3121,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-view span { flex: 1; }
                 .nb-view em, .nb-tree-item em, .nb-results-head em { font-style: normal; font-size: 0.68rem; opacity: 0.65; }
                 .nb-side-section { margin-top: 0.9rem; }
-                .nb-side-section h4 { display: flex; align-items: center; gap: 0.35rem; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); margin: 0 0 0.4rem; }
+                .nb-side-section h4 { display: flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); margin: 0 0 0.4rem; }
                 .nb-side-section h4 em { margin-left: auto; }
                 .nb-side-toggle { display: inline-flex; align-items: center; gap: 0.35rem; background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
                 .nb-side-toggle:hover { color: var(--accent-color); }
@@ -3248,7 +3248,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-tag-edit input { flex: 1; min-width: 90px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 6px; padding: 0.28rem 0.4rem; color: var(--text-primary); font-size: 0.72rem; }
                 .nb-tag-pill { display: inline-flex; align-items: center; gap: 0.2rem; background: color-mix(in srgb, var(--accent-color) 14%, transparent); color: var(--accent-color); border: 1px solid color-mix(in srgb, var(--accent-color) 35%, transparent); border-radius: 999px; padding: 0.15rem 0.4rem; font-size: 0.68rem; cursor: pointer; }
                 .nb-info-stats { display: flex; gap: 0.5rem; flex-wrap: wrap; font-size: 0.68rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); padding: 0.5rem 0; margin-bottom: 0.8rem; }
-                .nb-backlinks h4 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; margin: 0.9rem 0 0.4rem; color: var(--text-secondary); }
+                .nb-backlinks h4 { font-size: 0.74rem; font-weight: 600; margin: 0.9rem 0 0.4rem; color: var(--text-secondary); }
                 .nb-backlink { display: flex; flex-direction: column; gap: 0.2rem; width: 100%; text-align: left; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 7px; padding: 0.45rem 0.5rem; margin-bottom: 0.35rem; cursor: pointer; }
                 .nb-backlink strong { font-size: 0.76rem; color: var(--text-primary); }
                 .nb-backlink span { font-size: 0.68rem; color: var(--text-secondary); line-height: 1.4; }

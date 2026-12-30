@@ -289,10 +289,8 @@ html:has(.calculator-overlay) body {
 
 .calc-result-label {
     color: var(--text-secondary);
-    font-size: 0.66rem;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 0.72rem;
+    font-weight: 700;
 }
 
 .calc-result-badges {
@@ -485,10 +483,8 @@ html:has(.calculator-overlay) body {
 
 .calc-programmer-bases span {
     color: var(--text-secondary);
-    font-size: 0.6rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: 0.66rem;
+    font-weight: 700;
 }
 
 .calc-programmer-bases strong {
@@ -628,10 +624,8 @@ html:has(.calculator-overlay) body {
 
 .calc-stat-card span {
     color: var(--text-secondary);
-    font-size: 0.62rem;
-    font-weight: 800;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
+    font-size: 0.68rem;
+    font-weight: 700;
 }
 
 .calc-stat-card strong {

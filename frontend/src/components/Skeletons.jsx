@@ -388,7 +388,7 @@ export const FriendsPanelSkeleton = ({ count = 3, compact = false }) => (
             </div>
         )}
 
-        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
             <SkeletonBox width="60px" height="12px" />
         </div>
 

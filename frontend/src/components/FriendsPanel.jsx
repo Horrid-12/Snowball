@@ -413,7 +413,7 @@ const FriendsPanel = ({ compact = false }) => {
 
             {searchQuery.trim().length >= 2 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                    <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
                         {searching ? 'Searching' : 'Search Results'}
                     </div>
                     {searchResults.map((user) => {
@@ -452,7 +452,7 @@ const FriendsPanel = ({ compact = false }) => {
 
             {friendsState.incoming.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Requests</div>
+                    <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Requests</div>
                     {friendsState.incoming.map((request) => (
                         <FriendRow
                             key={request.id}
@@ -471,7 +471,7 @@ const FriendsPanel = ({ compact = false }) => {
 
             {friendsState.outgoing.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Sent</div>
+                    <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Sent</div>
                     {friendsState.outgoing.map((request) => (
                         <FriendRow
                             key={request.id}
@@ -484,7 +484,7 @@ const FriendsPanel = ({ compact = false }) => {
             )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Friends</div>
+                <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Friends</div>
                 {loading && friendsState.friends.length === 0 ? (
                     <>
                         <FriendRowSkeleton compact={compact} />

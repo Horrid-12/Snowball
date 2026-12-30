@@ -1391,11 +1391,9 @@ body.style-riff {
 }
 
 .auth-kicker {
-    color: var(--accent-color);
-    font-size: 0.65rem;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
 }
 
 .auth-title {

@@ -312,7 +312,7 @@ const TaskForm = ({ onTaskAdded }) => {
                         backgroundColor: formData.isPinned ? 'var(--accent-color)' : 'transparent',
                         color: formData.isPinned ? '#ffffff' : 'var(--text-secondary)',
                         border: `1px solid ${formData.isPinned ? 'var(--accent-color)' : 'var(--border-color)'}`,
-                        cursor: 'pointer', fontSize: '0.75rem', fontWeight: '500', transition: 'all 0.2s',
+                        cursor: 'pointer', fontSize: '0.75rem', fontWeight: '500', transition: 'background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease',
                         boxShadow: formData.isPinned ? '0 2px 8px rgba(0,0,0,0.1)' : 'none'
                     }}
                 >
@@ -326,7 +326,7 @@ const TaskForm = ({ onTaskAdded }) => {
                         backgroundColor: formData.isSticky ? 'var(--accent-color)' : 'transparent',
                         color: formData.isSticky ? '#ffffff' : 'var(--text-secondary)',
                         border: `1px solid ${formData.isSticky ? 'var(--accent-color)' : 'var(--border-color)'}`,
-                        cursor: 'pointer', fontSize: '0.75rem', fontWeight: '500', transition: 'all 0.2s',
+                        cursor: 'pointer', fontSize: '0.75rem', fontWeight: '500', transition: 'background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease',
                         boxShadow: formData.isSticky ? '0 2px 8px rgba(0,0,0,0.1)' : 'none'
                     }}
                 >
@@ -341,7 +341,7 @@ const TaskForm = ({ onTaskAdded }) => {
                         backgroundColor: formData.recurring !== 'none' ? 'var(--accent-color)' : 'transparent',
                         color: formData.recurring !== 'none' ? '#ffffff' : 'var(--text-secondary)',
                         border: `1px solid ${formData.recurring !== 'none' ? 'var(--accent-color)' : 'var(--border-color)'}`,
-                        cursor: 'pointer', fontSize: '0.75rem', fontWeight: '500', transition: 'all 0.2s',
+                        cursor: 'pointer', fontSize: '0.75rem', fontWeight: '500', transition: 'background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease',
                         boxShadow: formData.recurring !== 'none' ? '0 2px 8px rgba(0,0,0,0.1)' : 'none'
                     }}
                 >

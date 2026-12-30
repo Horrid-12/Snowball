@@ -2331,25 +2331,20 @@ const SettingsModal = ({
                                             }}
                                         >
                                             <div className="settings-card-row-main" style={{ minWidth: 0 }}>
-                                                <div
+                                                <span
+                                                    aria-hidden="true"
                                                     style={{
-                                                        width: '36px',
-                                                        height: '36px',
-                                                        borderRadius: '0.5rem',
-                                                        background: isEnabled
-                                                            ? 'rgba(var(--accent-rgb), 0.15)'
-                                                            : 'rgba(255,255,255,0.05)',
                                                         color: isEnabled
                                                             ? 'var(--accent-color)'
                                                             : 'var(--text-secondary)',
-                                                        display: 'flex',
+                                                        display: 'inline-flex',
                                                         alignItems: 'center',
                                                         justifyContent: 'center',
                                                         flexShrink: 0
                                                     }}
                                                 >
                                                     {renderCardIcon(card.icon)}
-                                                </div>
+                                                </span>
                                                 <div className="settings-card-copy" style={{ minWidth: 0 }}>
                                                     <div
                                                         style={{
@@ -3651,7 +3646,7 @@ const SettingsModal = ({
                                         border: '1px solid var(--danger-color)',
                                         fontWeight: '600',
                                         cursor: 'pointer',
-                                        transition: 'all 0.2s'
+                                        transition: 'background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease'
                                     }}
                                 >
                                     Sign Out

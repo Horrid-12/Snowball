@@ -1857,9 +1857,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                 margin: 0,
                                 fontSize: '0.85rem',
                                 fontWeight: '700',
-                                color: 'var(--text-primary)',
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.04em'
+                                color: 'var(--text-primary)'
                             }}
                         >
                             Study Timer
@@ -1916,9 +1914,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                 style={{
                                     fontSize: '0.72rem',
                                     color: 'var(--text-secondary)',
-                                    fontWeight: 700,
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.04em'
+                                    fontWeight: 700
                                 }}
                             >
                                 Subject
@@ -2010,9 +2006,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                             style={{
                                 fontSize: '0.72rem',
                                 color: 'var(--text-secondary)',
-                                fontWeight: 700,
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.04em'
+                                fontWeight: 700
                             }}
                         >
                             Target
@@ -2310,9 +2304,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                                 style={{
                                     fontSize: '0.72rem',
                                     color: 'var(--text-secondary)',
-                                    fontWeight: 700,
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.04em'
+                                    fontWeight: 700
                                 }}
                             >
                                 Subject Totals

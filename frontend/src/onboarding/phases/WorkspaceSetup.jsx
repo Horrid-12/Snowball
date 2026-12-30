@@ -119,9 +119,13 @@ export default function WorkspaceSetup({ state, update, errors, spotifyConnected
                         return (
                             <div key={card.id} className="onboarding-toggle-row onboarding-dashboard-card">
                                 <div className="onboarding-dashboard-card-main">
-                                    <div className="onboarding-dashboard-card-icon" data-enabled={isEnabled}>
+                                    <span
+                                        className="onboarding-dashboard-card-icon"
+                                        data-enabled={isEnabled}
+                                        aria-hidden="true"
+                                    >
                                         <CardIcon size={18} />
-                                    </div>
+                                    </span>
                                     <div className="onboarding-dashboard-card-copy">
                                         <div className="onboarding-dashboard-card-title">
                                             <strong>{card.label}</strong>

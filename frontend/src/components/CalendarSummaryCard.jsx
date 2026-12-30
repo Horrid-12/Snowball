@@ -193,8 +193,6 @@ const CalendarSummaryCard = ({ onOpenCalendar }) => {
                             style={{
                                 fontSize: '0.85rem',
                                 color: 'var(--text-secondary)',
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.05em',
                                 margin: 0,
                                 fontWeight: '600',
                                 whiteSpace: 'nowrap'

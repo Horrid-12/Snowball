@@ -2452,29 +2452,25 @@ function App() {
                                 alignItems: 'flex-start'
                             }}
                         >
-                            <div
+                            <span
+                                aria-hidden="true"
                                 style={{
-                                    width: '32px',
-                                    height: '32px',
-                                    borderRadius: '0.6rem',
-                                    background: 'color-mix(in srgb, #4285F4 18%, transparent)',
                                     color: '#4285F4',
-                                    display: 'flex',
+                                    display: 'inline-flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    flexShrink: 0
+                                    flexShrink: 0,
+                                    marginTop: '2px'
                                 }}
                             >
                                 <CalendarDays size={16} />
-                            </div>
+                            </span>
 
                             <div style={{ flex: 1, minWidth: 0 }}>
                                 <div
                                     style={{
                                         fontSize: '0.65rem',
                                         fontWeight: '700',
-                                        letterSpacing: '0.06em',
-                                        textTransform: 'uppercase',
                                         color: '#4285F4',
                                         marginBottom: '0.15rem'
                                     }}
@@ -2569,29 +2565,25 @@ function App() {
                                     alignItems: 'flex-start'
                                 }}
                             >
-                                <div
+                                <span
+                                    aria-hidden="true"
                                     style={{
-                                        width: '32px',
-                                        height: '32px',
-                                        borderRadius: '0.6rem',
-                                        background: 'color-mix(in srgb, var(--accent-color) 18%, transparent)',
                                         color: 'var(--accent-color)',
-                                        display: 'flex',
+                                        display: 'inline-flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
-                                        flexShrink: 0
+                                        flexShrink: 0,
+                                        marginTop: '2px'
                                     }}
                                 >
                                     <Bell size={16} />
-                                </div>
+                                </span>
 
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                     <div
                                         style={{
                                             fontSize: '0.65rem',
                                             fontWeight: '700',
-                                            letterSpacing: '0.06em',
-                                            textTransform: 'uppercase',
                                             color: 'var(--accent-color)',
                                             marginBottom: '0.15rem'
                                         }}
@@ -2699,9 +2691,7 @@ function App() {
                                             style={{
                                                 fontSize: '0.68rem',
                                                 fontWeight: '700',
-                                                color: 'var(--text-secondary)',
-                                                textTransform: 'uppercase',
-                                                letterSpacing: '0.04em'
+                                                color: 'var(--text-secondary)'
                                             }}
                                         >
                                             Score
@@ -2951,9 +2941,7 @@ function App() {
                                         style={{
                                             fontWeight: '600',
                                             color: 'var(--text-secondary)',
-                                            textTransform: 'uppercase',
-                                            fontSize: isMobile ? '0.62rem' : '0.7rem',
-                                            letterSpacing: '0.04em'
+                                            fontSize: isMobile ? '0.62rem' : '0.7rem'
                                         }}
                                     >
                                         Tasks
@@ -2984,9 +2972,7 @@ function App() {
                                         style={{
                                             fontWeight: '600',
                                             color: 'var(--text-secondary)',
-                                            textTransform: 'uppercase',
-                                            fontSize: isMobile ? '0.62rem' : '0.7rem',
-                                            letterSpacing: '0.04em'
+                                            fontSize: isMobile ? '0.62rem' : '0.7rem'
                                         }}
                                     >
                                         Hours
@@ -3018,9 +3004,7 @@ function App() {
                                         style={{
                                             fontWeight: '600',
                                             color: 'var(--text-secondary)',
-                                            textTransform: 'uppercase',
-                                            fontSize: isMobile ? '0.62rem' : '0.7rem',
-                                            letterSpacing: '0.04em'
+                                            fontSize: isMobile ? '0.62rem' : '0.7rem'
                                         }}
                                     >
                                         {isMobile ? 'Adj' : 'Adjustments'}

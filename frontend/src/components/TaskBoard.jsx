@@ -309,8 +309,8 @@ const TaskBoard = React.memo(({ tasks, onTaskUpdate, onTaskDelete, onClearAll, o
                         <section key={group.key || 'no-date'} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
                                 <span style={{
-                                    fontSize: '0.7rem', fontWeight: 800, letterSpacing: '0.06em',
-                                    textTransform: 'uppercase', color: 'var(--text-secondary)', whiteSpace: 'nowrap'
+                                    fontSize: '0.74rem', fontWeight: 700,
+                                    color: 'var(--text-secondary)', whiteSpace: 'nowrap'
                                 }}>
                                     {group.label}
                                 </span>
