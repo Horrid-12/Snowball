@@ -654,10 +654,12 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                                         if (r.ok) {
                                             const data = await r.json();
                                             setPlaylists(data);
-                                            alert(`Found ${data.length} playlists!`);
+                                            setMessage({ type: 'success', text: `Found ${data.length} playlist${data.length === 1 ? '' : 's'}.` });
+                                            pollTimeouts.current.push(setTimeout(() => setMessage(null), 4000));
                                         } else {
                                             const err = await r.json().catch(() => ({ error: 'Unknown Error' }));
-                                            alert(`Error: ${err.error || 'Failed to fetch'}\n\nDetail: ${err.detail || 'Check console'}`);
+                                            setMessage({ type: 'error', text: `${err.error || 'Could not fetch playlists.'}${err.detail ? ` (${err.detail})` : ''}` });
+                                            pollTimeouts.current.push(setTimeout(() => setMessage(null), 8000));
                                         }
                                     });
                             }}
@@ -790,7 +792,9 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
                                                     rel="noopener noreferrer"
                                                     style={{ color: 'var(--accent-color)', textDecoration: 'underline' }}
                                                 >
-                                                    Search on Google 🔍
+                                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                                        <Search size={12} /> Search on Google
+                                                    </span>
                                                 </a>
                                             </div>
                                         )}
@@ -801,7 +805,7 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
 
                         {isSyncPaused && (
                             <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.65rem', color: isRateLimited ? '#ff4d4d' : 'var(--text-secondary)', textAlign: 'center', fontWeight: 'bold' }}>
-                                {isRateLimited ? '⚠️ Sync Paused (Rate Limit)' : 'Sync Paused'}
+                                {isRateLimited ? 'Sync paused (rate limit)' : 'Sync paused'}
                             </p>
                         )}
 

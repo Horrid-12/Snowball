@@ -620,12 +620,17 @@ const AddSessionForm = ({ subjects, onAdd, onCancel }) => {
     const oneHourAgo = formatDateTimeLocal(new Date(Date.now() - 3600000).toISOString());
     const [startedAt, setStartedAt] = useState(oneHourAgo);
     const [endedAt, setEndedAt] = useState(now);
+    const [formError, setFormError] = useState('');
 
     const handleAdd = () => {
         if (!startedAt || !endedAt) return;
         const start = new Date(startedAt);
         const end = new Date(endedAt);
-        if (end <= start) return alert('End time must be after start time');
+        if (end <= start) {
+            setFormError('End time must be after start time.');
+            return;
+        }
+        setFormError('');
         onAdd({
             subject,
             startedAt: start.toISOString(),
@@ -647,6 +652,11 @@ const AddSessionForm = ({ subjects, onAdd, onCancel }) => {
             }}
         >
             <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)' }}>Add Session</div>
+            {formError && (
+                <div role="alert" style={{ fontSize: '0.72rem', color: 'var(--danger-color)' }}>
+                    {formError}
+                </div>
+            )}
             <select
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}

@@ -46,6 +46,8 @@ const TaskForm = ({ onTaskAdded }) => {
 
     const [loading, setLoading] = useState(false);
     const [tagColors, setTagColors] = useState(() => loadTagColors());
+    const [showCustomRecurrence, setShowCustomRecurrence] = useState(false);
+    const [customRecurrenceDays, setCustomRecurrenceDays] = useState('5');
 
     React.useEffect(() => {
         const syncTagColors = () => setTagColors(loadTagColors());
@@ -102,6 +104,7 @@ const TaskForm = ({ onTaskAdded }) => {
             }
 
             setFormData(emptyFormData());
+            setShowCustomRecurrence(false);
         } catch (err) {
             console.error("Failed to create task", err);
         } finally {
@@ -118,6 +121,27 @@ const TaskForm = ({ onTaskAdded }) => {
         };
         setTagColors(nextMap);
         saveTagColors(nextMap);
+    };
+
+    const handleRecurrenceCycle = () => {
+        if (formData.recurring === 'none') {
+            setFormData((prev) => ({ ...prev, recurring: 'daily' }));
+        } else if (formData.recurring === 'daily') {
+            setFormData((prev) => ({ ...prev, recurring: 'weekly' }));
+        } else if (formData.recurring === 'weekly') {
+            setFormData((prev) => ({ ...prev, recurring: 'monthly' }));
+        } else if (formData.recurring === 'monthly') {
+            setShowCustomRecurrence(true);
+        } else {
+            setFormData((prev) => ({ ...prev, recurring: 'none' }));
+        }
+    };
+
+    const applyCustomRecurrence = () => {
+        const days = Number.parseInt(customRecurrenceDays, 10);
+        if (!Number.isFinite(days) || days < 1) return;
+        setFormData((prev) => ({ ...prev, recurring: `custom:${days}` }));
+        setShowCustomRecurrence(false);
     };
 
     return (
@@ -310,29 +334,8 @@ const TaskForm = ({ onTaskAdded }) => {
                 </button>
                 <button
                     type="button"
-                    onClick={() => {
-                        setFormData(prev => {
-                            let newVal = 'none';
-                            if (prev.recurring === 'none') newVal = 'daily';
-                            else if (prev.recurring === 'daily') newVal = 'weekly';
-                            else if (prev.recurring === 'weekly') newVal = 'monthly';
-                            else if (prev.recurring === 'monthly') {
-                                try {
-                                    const days = window.prompt("Enter integer days for custom recurrence (e.g., 5 for every 5 days):", "5");
-                                    if (days && !Number.isNaN(parseInt(days, 10))) {
-                                        newVal = `custom:${parseInt(days, 10)}`;
-                                    } else {
-                                        newVal = 'none';
-                                    }
-                                } catch (e) {
-                                    console.warn('prompt() not supported in this environment', e);
-                                    newVal = 'none';
-                                }
-                            } else newVal = 'none';
-                            
-                            return { ...prev, recurring: newVal };
-                        });
-                    }}
+                    onClick={handleRecurrenceCycle}
+                    aria-expanded={formData.recurring === 'monthly' ? showCustomRecurrence : undefined}
                     style={{
                         display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.4rem 0.8rem', borderRadius: '2rem',
                         backgroundColor: formData.recurring !== 'none' ? 'var(--accent-color)' : 'transparent',
@@ -355,6 +358,37 @@ const TaskForm = ({ onTaskAdded }) => {
                         </span>
                     )}
                 </button>
+                {showCustomRecurrence && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                            Every
+                            <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                aria-label="Custom recurrence interval in days"
+                                value={customRecurrenceDays}
+                                onChange={(e) => setCustomRecurrenceDays(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        applyCustomRecurrence();
+                                    } else if (e.key === 'Escape') {
+                                        setShowCustomRecurrence(false);
+                                    }
+                                }}
+                                style={{ width: '64px', padding: '0.3rem 0.4rem', fontSize: '0.75rem' }}
+                            />
+                            day(s)
+                        </label>
+                        <button type="button" onClick={applyCustomRecurrence} style={{ padding: '0.3rem 0.6rem', borderRadius: '0.5rem', background: 'var(--accent-color)', color: 'var(--on-accent)', fontSize: '0.72rem', fontWeight: 600 }}>
+                            Apply
+                        </button>
+                        <button type="button" onClick={() => setShowCustomRecurrence(false)} style={{ padding: '0.3rem 0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: '0.72rem' }}>
+                            Cancel
+                        </button>
+                    </div>
+                )}
             </div>
 
             <button

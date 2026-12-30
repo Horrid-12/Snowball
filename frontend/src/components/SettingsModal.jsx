@@ -191,7 +191,7 @@ const SettingsModal = ({
     };
 
     const handleSpotifyDisconnect = async () => {
-        if (!window.confirm('Disconnect Spotify account?')) return;
+        if (!(await nativeConfirm('Disconnect Spotify account?'))) return;
         const ok = await disconnectSpotify();
         if (ok) {
             setLocalSpotifyConnected(false);
@@ -237,6 +237,7 @@ const SettingsModal = ({
     const [editingTagValue, setEditingTagValue] = useState('');
     const [saveState, setSaveState] = useState('idle');
     const [saveMessage, setSaveMessage] = useState('');
+    const [themeBackupStatus, setThemeBackupStatus] = useState({ text: '', error: false });
     const [platform, setPlatform] = useState('web');
     const [notificationsEnabled, setNotificationsEnabled] = useState(() => notificationService.loadSettings().enabled);
     const [dynamicIslandEnabled, setDynamicIslandEnabled] = useState(() => islandActivityService.isEnabled());
@@ -369,7 +370,7 @@ const SettingsModal = ({
     };
 
     const handleProviderUnlink = async (provider) => {
-        if (!window.confirm(`Unlink ${provider === 'google' ? 'Google' : 'GitHub'} from this Snowball account?`))
+        if (!(await nativeConfirm(`Unlink ${provider === 'google' ? 'Google' : 'GitHub'} from this Snowball account?`)))
             return;
         setAuthBusy(provider);
         setAuthMessage('');
@@ -456,7 +457,7 @@ const SettingsModal = ({
     };
 
     const handleRemovePasswordLogin = async () => {
-        if (!window.confirm('Remove password login? You will only be able to sign in with a linked provider.')) return;
+        if (!(await nativeConfirm('Remove password login? You will only be able to sign in with a linked provider.'))) return;
         setAuthBusy('password');
         setAuthMessage('');
         try {
@@ -901,9 +902,9 @@ const SettingsModal = ({
                 return;
             }
             if (
-                !window.confirm(
+                !(await nativeConfirm(
                     `Remove ${preview.count} Google-sourced event(s) imported from ${calendarId}? Local-only events are unaffected.`
-                )
+                ))
             ) {
                 setRemovalResult('Removal cancelled.');
                 return;
@@ -947,9 +948,9 @@ const SettingsModal = ({
             }
             const sample = preview.sample?.map((row) => `• ${row.title} (${row.date}, ${row.source})`).join('\n') || '';
             if (
-                !window.confirm(
+                !(await nativeConfirm(
                     `Remove ${preview.count} event(s) matching “${title}”?\n\n${sample}\n\nThis cannot be undone.`
-                )
+                ))
             ) {
                 setRemovalResult('Removal cancelled.');
                 return;
@@ -979,7 +980,7 @@ const SettingsModal = ({
                 setClearAllResult('No calendar events to clear.');
                 return;
             }
-            const confirmed = window.confirm(
+            const confirmed = await nativeConfirm(
                 `Remove all ${preview.count} calendar event(s) from Snowball?\n\nThis only deletes local events — nothing is removed from Google Calendar. This cannot be undone.`
             );
             if (!confirmed) {
@@ -1339,7 +1340,8 @@ const SettingsModal = ({
             window.location.reload();
         } catch (error) {
             console.error('Failed to reset local Snowball data', error);
-            window.alert('Failed to reset local Snowball data. Check the console for details.');
+            setSaveState('error');
+            setSaveMessage('Failed to reset local Snowball data. Check the console for details.');
         }
     };
 
@@ -1385,6 +1387,7 @@ const SettingsModal = ({
     const handleExportThemesAndTags = async () => {
         const payload = JSON.stringify(buildThemesAndTagsBackup(), null, 2);
         const fileName = backupFileName();
+        setThemeBackupStatus({ text: '', error: false });
 
         try {
             if (isTauriDesktop) {
@@ -1394,7 +1397,7 @@ const SettingsModal = ({
                 });
                 if (!targetPath) return;
                 await writeTextFile(targetPath, payload);
-                window.alert(`Theme backup saved to:\n${targetPath}`);
+                setThemeBackupStatus({ text: `Theme backup saved to ${targetPath}`, error: false });
                 return;
             }
 
@@ -1407,7 +1410,7 @@ const SettingsModal = ({
                 if (!result?.uri) {
                     return;
                 }
-                window.alert(`Theme backup saved to:\n${result.uri}`);
+                setThemeBackupStatus({ text: `Theme backup saved to ${result.uri}`, error: false });
                 return;
             }
 
@@ -1437,22 +1440,23 @@ const SettingsModal = ({
         } catch (error) {
             console.error('Failed to export themes and tags', error);
             const message = error?.message || error?.toString?.() || 'Unknown error';
-            window.alert(`Theme export failed on this device.\n${message}`);
+            setThemeBackupStatus({ text: `Theme export failed on this device. ${message}`, error: true });
         }
     };
 
     const handleImportThemesAndTags = async () => {
+        setThemeBackupStatus({ text: '', error: false });
         try {
             const text = await readThemesAndTagsBackupText();
             if (!text) return;
 
             const data = JSON.parse(text);
             applyThemesAndTagsBackup(data);
-            alert('Themes imported successfully! The app will now reload to apply changes.');
-            window.location.reload();
+            setThemeBackupStatus({ text: 'Themes imported. Reloading to apply changes…', error: false });
+            window.setTimeout(() => window.location.reload(), 800);
         } catch (error) {
             console.error('Failed to import themes and tags', error);
-            alert('Invalid or unsupported backup file. Import failed.');
+            setThemeBackupStatus({ text: 'Invalid or unsupported backup file. Import failed.', error: true });
         }
     };
 
@@ -2877,6 +2881,21 @@ const SettingsModal = ({
                                         Import theme &amp; subjects
                                     </button>
                                 </div>
+                                {themeBackupStatus.text && (
+                                    <div
+                                        role="status"
+                                        style={{
+                                            fontSize: '0.75rem',
+                                            marginTop: '0.5rem',
+                                            color: themeBackupStatus.error
+                                                ? 'var(--danger-color)'
+                                                : 'var(--text-secondary)',
+                                            overflowWrap: 'anywhere'
+                                        }}
+                                    >
+                                        {themeBackupStatus.text}
+                                    </div>
+                                )}
                                 <p style={{ fontSize: '0.64rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
                                     Backups include every theme, the visual style and intensity, the dynamic color
                                     style, every component color, custom tag colors, and the Follow theme flag. Older

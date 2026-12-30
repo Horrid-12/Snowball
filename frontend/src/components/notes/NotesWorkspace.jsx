@@ -203,6 +203,8 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     const [slash, setSlash] = useState(null);
     const [wikilink, setWikilink] = useState(null);
     const [wikilinkQuery, setWikilinkQuery] = useState('');
+    const [linkPromptOpen, setLinkPromptOpen] = useState(false);
+    const [linkPromptValue, setLinkPromptValue] = useState('');
     const [access, setAccess] = useState({});
     const [unlockPassword, setUnlockPassword] = useState('');
     const [unlockError, setUnlockError] = useState('');
@@ -1397,9 +1399,16 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     }
 
     function promptLink() {
-        const value = window.prompt('Link URL');
+        setLinkPromptValue('');
+        setLinkPromptOpen(true);
+    }
+
+    function applyLink() {
+        const value = linkPromptValue.trim();
         if (!value) return;
         editorRef.current?.chain().focus().extendMarkRange('link').setLink({ href: value }).run();
+        setLinkPromptOpen(false);
+        setLinkPromptValue('');
     }
 
     const downloadFile = (blob, fileName) => {
@@ -2682,6 +2691,69 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
             </div>
 
             {slash && <SlashMenu position={slash} onSelect={applySlash} onClose={() => setSlash(null)} />}
+
+            {linkPromptOpen && (
+                <div
+                    className="nb-wikilink-menu"
+                    role="dialog"
+                    aria-label="Insert link"
+                    style={{
+                        position: 'fixed',
+                        top: '20%',
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                        zIndex: 3200
+                    }}
+                >
+                    <input
+                        // biome-ignore lint/a11y/noAutofocus: link dialog opens from the toolbar action
+                        autoFocus
+                        type="url"
+                        value={linkPromptValue}
+                        onChange={(event) => setLinkPromptValue(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                                event.preventDefault();
+                                applyLink();
+                            } else if (event.key === 'Escape') {
+                                setLinkPromptOpen(false);
+                            }
+                        }}
+                        placeholder="https://example.com"
+                        aria-label="Link URL"
+                    />
+                    <div style={{ display: 'flex', gap: '0.3rem' }}>
+                        <button
+                            type="button"
+                            onClick={applyLink}
+                            style={{
+                                flex: 1,
+                                padding: '0.4rem 0.5rem',
+                                borderRadius: '7px',
+                                background: 'var(--accent-color)',
+                                color: 'var(--on-accent)',
+                                fontSize: '0.75rem',
+                                fontWeight: 600
+                            }}
+                        >
+                            Insert link
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setLinkPromptOpen(false)}
+                            style={{
+                                padding: '0.4rem 0.55rem',
+                                borderRadius: '7px',
+                                border: '1px solid var(--border-color)',
+                                color: 'var(--text-secondary)',
+                                fontSize: '0.75rem'
+                            }}
+                        >
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {wikilink && (
                 <div

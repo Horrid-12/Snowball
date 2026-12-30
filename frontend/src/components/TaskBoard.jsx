@@ -364,6 +364,8 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
     const [localIsPinned, setLocalIsPinned] = useState(!!task.isPinned);
     const [localIsSticky, setLocalIsSticky] = useState(!!task.isSticky);
     const [localRecurring, setLocalRecurring] = useState(task.recurring || 'none');
+    const [showCustomRecurrence, setShowCustomRecurrence] = useState(false);
+    const [customRecurrenceDays, setCustomRecurrenceDays] = useState('5');
     const [tagColors, setTagColors] = useState(() => loadTagColors());
     const [isCompactExpanded, setIsCompactExpanded] = useState(false);
 
@@ -405,6 +407,26 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
     const handleImmediateUpdate = (updatedTask) => {
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
         onUpdate(updatedTask);
+    };
+
+    const applyRecurrence = (newVal) => {
+        setLocalRecurring(newVal);
+        handleImmediateUpdate({ ...task, recurring: newVal });
+    };
+
+    const handleRecurrenceCycle = () => {
+        if (localRecurring === 'none') applyRecurrence('daily');
+        else if (localRecurring === 'daily') applyRecurrence('weekly');
+        else if (localRecurring === 'weekly') applyRecurrence('monthly');
+        else if (localRecurring === 'monthly') setShowCustomRecurrence(true);
+        else applyRecurrence('none');
+    };
+
+    const applyCustomRecurrence = () => {
+        const days = Number.parseInt(customRecurrenceDays, 10);
+        if (!Number.isFinite(days) || days < 1) return;
+        applyRecurrence(`custom:${days}`);
+        setShowCustomRecurrence(false);
     };
 
     const isComplete = task.tasksCompleted >= task.tasksAllocated && task.tasksAllocated > 0;
@@ -555,30 +577,41 @@ const TaskItem = React.memo(({ task, onUpdate, onDelete, onToggleComplete, sorta
                         </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0 }}>
-                    <button
-                        onClick={() => {
-                            let newVal = 'none';
-                            if (localRecurring === 'none') newVal = 'daily';
-                            else if (localRecurring === 'daily') newVal = 'weekly';
-                            else if (localRecurring === 'weekly') newVal = 'monthly';
-                            else if (localRecurring === 'monthly') {
-                                try {
-                                    const days = window.prompt("Enter integer days for custom recurrence (e.g., 5 for every 5 days):", "5");
-                                    if (days && !Number.isNaN(parseInt(days, 10))) {
-                                        newVal = `custom:${parseInt(days, 10)}`;
-                                    } else {
-                                        newVal = 'none';
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0 }}>
+                    {showCustomRecurrence && (
+                        <div style={{
+                            position: 'absolute', top: '100%', right: 0, zIndex: 30, marginTop: '0.25rem',
+                            display: 'flex', alignItems: 'center', gap: '0.3rem', padding: '0.4rem 0.5rem',
+                            borderRadius: '0.5rem', border: '1px solid var(--border-color)',
+                            background: 'var(--bg-card)', boxShadow: '0 8px 20px rgba(0,0,0,0.2)', whiteSpace: 'nowrap'
+                        }}>
+                            <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                autoFocus
+                                aria-label="Custom recurrence interval in days"
+                                value={customRecurrenceDays}
+                                onChange={(e) => setCustomRecurrenceDays(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        applyCustomRecurrence();
+                                    } else if (e.key === 'Escape') {
+                                        setShowCustomRecurrence(false);
                                     }
-                                } catch (e) {
-                                    console.warn('prompt() not supported in this environment', e);
-                                    newVal = 'none';
-                                }
-                            } else newVal = 'none';
-                            
-                            setLocalRecurring(newVal);
-                            handleImmediateUpdate({ ...task, recurring: newVal });
-                        }}
+                                }}
+                                style={{ width: '54px', padding: '0.25rem 0.35rem', fontSize: '0.75rem' }}
+                            />
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>days</span>
+                            <button type="button" onClick={applyCustomRecurrence} style={{ padding: '0.25rem 0.45rem', borderRadius: '0.4rem', background: 'var(--accent-color)', color: 'var(--on-accent)', fontSize: '0.68rem', fontWeight: 600 }}>Apply</button>
+                            <button type="button" onClick={() => setShowCustomRecurrence(false)} style={{ padding: '0.25rem 0.45rem', borderRadius: '0.4rem', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: '0.68rem' }}>Cancel</button>
+                        </div>
+                    )}
+                    <button
+                        type="button"
+                        onClick={handleRecurrenceCycle}
+                        aria-expanded={localRecurring === 'monthly' ? showCustomRecurrence : undefined}
                         style={{ color: localRecurring !== 'none' ? 'var(--accent-color)' : 'var(--text-secondary)', opacity: localRecurring !== 'none' ? 1 : 0.4, background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'flex', alignItems: 'center', gap: '0.15rem' }}
                         title={localRecurring === 'none' ? 'No Recurrence' : `Recurs: ${localRecurring}`}
                         aria-label={localRecurring === 'none' ? 'Set task recurrence' : `Task recurrence: ${localRecurring}. Change recurrence`}
