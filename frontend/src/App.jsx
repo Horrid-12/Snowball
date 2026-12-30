@@ -25,7 +25,7 @@ import AuthModal from './components/AuthModal.jsx';
 import BottomNav from './components/BottomNav.jsx';
 import { DoodleLayer, SnowballMark, ViewStickers } from './components/Doodles.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
-import LoadingFallback, { TaskBoardSkeleton } from './components/Skeletons.jsx';
+import LoadingFallback, { DashboardSkeleton, TaskBoardSkeleton } from './components/Skeletons.jsx';
 import { API_URL, isTauriDesktop } from './config.js';
 import { useAppContext } from './context/AppContext.jsx';
 import { useOnline } from './context/OnlineContext.jsx';
@@ -168,16 +168,6 @@ const hardRefreshWebApp = async () => {
 };
 
 // import { Analytics } from '@vercel/analytics/react';
-
-const loadingMessages = [
-    'Packing the snow...',
-    'Starting the avalanche...',
-    'Sharpening the axe...',
-    'Warming up the engines...',
-    'Brewing digital coffee...',
-    'Reticulating splines...',
-    'Finding the perfect Spotify playlist...'
-];
 
 function App() {
     const isOnline = useOnline();
@@ -477,13 +467,19 @@ function App() {
 
     useEffect(() => {
         localStorage.setItem('snowball_zoom_level', zoomLevel.toString());
-        const supportsZoom = CSS.supports('zoom', '1');
-        if (supportsZoom) {
-            document.body.style.zoom = zoomLevel;
-        } else {
-            document.body.style.transform = `scale(${zoomLevel})`;
-            document.body.style.transformOrigin = 'top left';
-        }
+        if (!isTauriDesktop) return undefined;
+        let cancelled = false;
+        import('@tauri-apps/api/webview')
+            .then(({ getCurrentWebview }) => {
+                if (!cancelled) return getCurrentWebview().setZoom(zoomLevel);
+                return undefined;
+            })
+            .catch((err) => {
+                console.warn('Failed to apply native window zoom', err);
+            });
+        return () => {
+            cancelled = true;
+        };
     }, [zoomLevel]);
 
     useEffect(() => {
@@ -523,9 +519,6 @@ function App() {
     const [checkingAuth, setCheckingAuth] = useState(true);
     const [preloadingData, setPreloadingData] = useState(false);
     const preloadingRef = useRef(false);
-    const [loadingMessageIndex, setLoadingMessageIndex] = useState(() =>
-        Math.floor(Math.random() * loadingMessages.length)
-    );
     const [profileSyncStatus, setProfileSyncStatus] = useState('unknown');
     const [profileSyncMessage, setProfileSyncMessage] = useState('');
     const [isRefreshing, setIsRefreshing] = useState(false);
@@ -1081,16 +1074,6 @@ function App() {
         },
         [fetchHabits, fetchStats, checkAndResetTasks]
     );
-
-    const isShowingLoadingScreen = (!user && checkingAuth) || preloadingData;
-
-    useEffect(() => {
-        if (!isShowingLoadingScreen) return undefined;
-        const interval = window.setInterval(() => {
-            setLoadingMessageIndex((prev) => (prev + 1) % loadingMessages.length);
-        }, 2500);
-        return () => window.clearInterval(interval);
-    }, [isShowingLoadingScreen]);
 
     // Restore the session on app start. Always probes /api/auth/me (HttpOnly
     // cookie in browsers, persisted Bearer token in native builds) instead of
@@ -3142,10 +3125,9 @@ function App() {
             <main
                 className="main-content"
                 style={{
-                    display: user && !preloadingData ? 'grid' : 'block',
+                    display: user ? 'grid' : 'block',
                     gridTemplateColumns:
                         user &&
-                        !preloadingData &&
                         ((showSidebar &&
                             (isCardEffectivelyVisible('notes', dashboardCards, spotifyConnected) ||
                                 isCardEffectivelyVisible('habits', dashboardCards, spotifyConnected))) ||
@@ -3293,33 +3275,24 @@ function App() {
                     </Suspense>
                 )}
 
-                {isShowingLoadingScreen ? (
-                    <div
-                        className="modal-scroll-lock"
-                        style={{
-                            position: 'fixed',
-                            inset: 0,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '1.5rem',
-                            background: 'var(--bg-primary)',
-                            zIndex: 9999
-                        }}
-                    >
-                        <motion.div
-                            animate={{ rotate: 360 }}
-                            transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
+                {!user ? (
+                    checkingAuth ? (
+                        <div
+                            style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 'var(--section-gap)',
+                                width: '100%'
+                            }}
+                            aria-busy="true"
+                            aria-label="Loading your workspace"
                         >
-                            <RefreshCcw size={40} color="var(--accent-color)" />
-                        </motion.div>
-                        <p style={{ color: 'var(--text-secondary)', fontWeight: '500' }}>
-                            {loadingMessages[loadingMessageIndex]}
-                        </p>
-                    </div>
-                ) : !user ? (
-                    <AuthModal onLogin={handleLogin} />
+                            <DashboardSkeleton />
+                            <TaskBoardSkeleton count={3} />
+                        </div>
+                    ) : (
+                        <AuthModal onLogin={handleLogin} />
+                    )
                 ) : (
                     <>
                         {/* Tab-based Mobile View vs Full Desktop View */}
