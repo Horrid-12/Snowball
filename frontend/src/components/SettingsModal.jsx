@@ -2694,8 +2694,7 @@ const SettingsModal = ({
                                                             color: 'var(--text-primary)',
                                                             padding: '0.2rem 0.45rem',
                                                             fontSize: '0.82rem',
-                                                            fontWeight: 600,
-                                                            outline: 'none'
+                                                            fontWeight: 600
                                                         }}
                                                     />
                                                 ) : (

@@ -3000,7 +3000,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-menu button:hover:not(:disabled) { background: var(--hover-bg); }
                 .nb-menu button:disabled { opacity: 0.45; cursor: not-allowed; }
                 .nb-menu button span { flex: 1; }
-                .nb-title-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary); font-size: 1rem; font-weight: 700; padding: 0.35rem 0.25rem; outline: none; }
+                .nb-title-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary); font-size: 1rem; font-weight: 700; padding: 0.35rem 0.25rem; }
                 .nb-title-input:focus { background: var(--bg-card); border-radius: 6px; }
                 .nb-save-state { font-size: 0.72rem; color: var(--text-secondary); white-space: nowrap; }
                 .nb-save-state.error { color: var(--danger-color); }
@@ -3040,7 +3040,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-primary-btn:disabled { opacity: 0.55; cursor: not-allowed; }
                 .nb-secondary-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.45rem 0.7rem; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
                 .nb-search { display: flex; align-items: center; gap: 0.4rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.4rem 0.55rem; color: var(--text-secondary); }
-                .nb-search input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary); font-size: 0.78rem; outline: none; }
+                .nb-search input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary); font-size: 0.78rem; }
                 .nb-sidebar-scroll { flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.5rem 0.55rem 1rem; touch-action: pan-y; }
                 .nb-view-list { display: flex; flex-direction: column; gap: 1px; margin-bottom: 0.5rem; }
                 .nb-view { display: flex; align-items: center; gap: 0.5rem; background: transparent; border: none; color: var(--text-secondary); font-size: 0.8rem; padding: 0.45rem 0.5rem; border-radius: 6px; cursor: pointer; text-align: left; }
@@ -3064,7 +3064,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-tree-rename { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; opacity: 0; flex-shrink: 0; }
                 .nb-tree-row:hover .nb-tree-rename, .nb-tree-rename:focus-visible { opacity: 1; }
                 .nb-tree-rename:hover { color: var(--accent-color); background: var(--bg-card); }
-                .nb-folder-rename-input { flex: 1; min-width: 0; background: var(--bg-card); border: 1px solid var(--accent-color); border-radius: 6px; color: var(--text-primary); font-size: 0.78rem; padding: 0.3rem 0.5rem; outline: none; }
+                .nb-folder-rename-input { flex: 1; min-width: 0; background: var(--bg-card); border: 1px solid var(--accent-color); border-radius: 6px; color: var(--text-primary); font-size: 0.78rem; padding: 0.3rem 0.5rem; }
                 .nb-tree-item:hover, .nb-tree-item.active { background: var(--bg-card); color: var(--text-primary); }
                 .nb-tree-item.active { color: var(--accent-color); font-weight: 600; }
                 .nb-tag-cloud { display: flex; flex-wrap: wrap; gap: 0.3rem; }
@@ -3101,7 +3101,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-findbar span { font-size: 0.7rem; color: var(--text-secondary); }
                 .nb-editor-wrap { flex: 1; min-height: 0; overflow-y: auto; }
                 .nb-editor { max-width: 820px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; width: 100%; }
-                .nb-prose { min-height: 55vh; outline: none; color: var(--text-primary); font-size: 0.95rem; line-height: 1.75; }
+                .nb-prose { min-height: 55vh; color: var(--text-primary); font-size: 0.95rem; line-height: 1.75; }
                 .nb-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; color: var(--text-secondary); opacity: 0.6; pointer-events: none; height: 0; }
                 .nb-prose h1 { font-size: 1.8rem; margin: 1.2rem 0 0.6rem; line-height: 1.25; }
                 .nb-prose h2 { font-size: 1.4rem; margin: 1.1rem 0 0.5rem; line-height: 1.3; }
@@ -3160,7 +3160,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-prose mark { background: color-mix(in srgb, var(--accent-color) 30%, transparent); color: inherit; padding: 0 0.15rem; border-radius: 3px; }
                 .nb-wikilink { color: var(--accent-color); text-decoration: underline; text-decoration-style: dotted; cursor: pointer; }
                 .nb-wikilink-missing { color: var(--danger-color); text-decoration-style: dashed; }
-                .nb-source { width: 100%; min-height: 65vh; resize: none; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-secondary); color: var(--text-primary); padding: 1rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; line-height: 1.7; outline: none; }
+                .nb-source { width: 100%; min-height: 65vh; resize: none; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-secondary); color: var(--text-primary); padding: 1rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; line-height: 1.7; }
                 .nb-statusbar { display: flex; align-items: center; gap: 0.9rem; padding: 0.35rem 0.75rem; border-top: 1px solid var(--border-color); background: var(--bg-secondary); font-size: 0.68rem; color: var(--text-secondary); overflow-x: auto; white-space: nowrap; }
                 .nb-status-btn { background: transparent; border: none; color: inherit; font-size: inherit; cursor: pointer; padding: 0; }
                 .nb-status-btn:disabled { opacity: 0.45; cursor: default; }
@@ -3169,7 +3169,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-info-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
                 .nb-info-head h3 { margin: 0; font-size: 0.82rem; }
                 .nb-field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.8rem; font-size: 0.7rem; color: var(--text-secondary); }
-                .nb-field input, .nb-field select { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 7px; padding: 0.35rem 0.45rem; color: var(--text-primary); font-size: 0.76rem; outline: none; }
+                .nb-field input, .nb-field select { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 7px; padding: 0.35rem 0.45rem; color: var(--text-primary); font-size: 0.76rem; }
                 .nb-field-row { display: flex; gap: 0.35rem; margin-bottom: 0.8rem; }
                 .nb-field-row .nb-secondary-btn { flex: 1; }
                 .nb-tag-edit { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
@@ -3196,7 +3196,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-popover button:hover { background: var(--bg-secondary); }
                 .nb-menu-wrap { position: relative; }
                 .nb-slash-menu, .nb-wikilink-menu { width: 280px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; box-shadow: 0 18px 44px rgba(0,0,0,0.35); padding: 0.4rem; display: flex; flex-direction: column; gap: 0.3rem; }
-                .nb-slash-menu input, .nb-wikilink-menu input { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.45rem 0.55rem; color: var(--text-primary); font-size: 0.78rem; outline: none; }
+                .nb-slash-menu input, .nb-wikilink-menu input { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.45rem 0.55rem; color: var(--text-primary); font-size: 0.78rem; }
                 .nb-slash-list, .nb-wikilink-list { display: flex; flex-direction: column; gap: 1px; max-height: 260px; overflow-y: auto; }
                 .nb-slash-list button, .nb-wikilink-list button { display: flex; align-items: center; gap: 0.5rem; text-align: left; background: transparent; border: none; color: var(--text-secondary); padding: 0.4rem 0.5rem; border-radius: 7px; cursor: pointer; }
                 .nb-slash-list button.active, .nb-slash-list button:hover, .nb-wikilink-list button:hover { background: var(--bg-secondary); color: var(--text-primary); }

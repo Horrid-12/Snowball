@@ -5,6 +5,7 @@ import { API_URL } from '../config.js';
 import { useOnline } from '../context/OnlineContext';
 import { clearNoteDeletionMark, db, getPendingNoteDeleteIds, getPendingNoteUpdateIds, queueMutation } from '../db/db';
 import { apiFetch } from '../utils/apiClient.js';
+import { nativeConfirm } from '../utils/confirm.js';
 import { isEffectivelyEmptyHtml } from '../utils/htmlUtils.js';
 import { parseNoteContent, serializeNoteContent } from '../utils/noteMeta.js';
 import { parseLockedNoteContent } from '../utils/noteSecurity.js';
@@ -274,9 +275,9 @@ const Notes = () => {
         }
     };
 
-    const handleClear = () => {
+    const handleClear = async () => {
         if (!activeNoteId) return;
-        if (window.confirm(`Clear "${activeNoteTitle}"?`)) {
+        if (await nativeConfirm(`Clear "${activeNoteTitle}"?`)) {
             setContent('');
             setRawContent('');
             setHasLocalEdits(true);
@@ -301,22 +302,38 @@ const Notes = () => {
             }}
         >
             <div
-                onClick={() => setIsExpanded(!isExpanded)}
                 style={{
                     padding: '0.75rem 1rem',
                     background: 'var(--bg-secondary)',
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    cursor: 'pointer',
                     borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none'
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1, minWidth: 0 }}>
+                <button
+                    type="button"
+                    onClick={() => setIsExpanded(!isExpanded)}
+                    aria-expanded={isExpanded}
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        flex: 1,
+                        minWidth: 0,
+                        padding: 0,
+                        background: 'none',
+                        border: 'none',
+                        color: 'inherit',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        fontFamily: 'inherit'
+                    }}
+                >
                     <StickyNote size={16} style={{ color: 'var(--accent-color)', flexShrink: 0 }} />
                     {activeNoteLocked && <Lock size={14} style={{ color: 'var(--accent-color)', flexShrink: 0 }} />}
                     <h3 style={{ fontSize: '0.85rem', margin: 0, fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={activeNoteTitle}>{activeNoteTitle}</h3>
-                </div>
+                </button>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
                     {saving ? (
                         <span style={{ fontSize: '0.65rem', color: 'var(--accent-color)', fontWeight: '500' }}>
@@ -337,6 +354,7 @@ const Notes = () => {
                         )
                     )}
                     <button
+                        type="button"
                         onClick={(e) => {
                             e.stopPropagation();
                             setShowExpanded(true);
@@ -353,10 +371,18 @@ const Notes = () => {
                             transition: 'background 0.2s'
                         }}
                         title="Expand to Full Notes"
+                        aria-label="Open full notes editor"
                     >
                         <Maximize2 size={14} />
                     </button>
-                    {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    <button
+                        type="button"
+                        onClick={() => setIsExpanded(!isExpanded)}
+                        aria-label={isExpanded ? 'Collapse note' : 'Expand note'}
+                        style={{ display: 'flex', alignItems: 'center', background: 'none', border: 'none', padding: '4px', color: 'var(--text-secondary)', cursor: 'pointer' }}
+                    >
+                        {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </button>
                 </div>
             </div>
 
@@ -502,6 +528,7 @@ const Notes = () => {
                             ) : (
                                 <textarea
                                     value={content}
+                                    aria-label="Quick note"
                                     onChange={handleContentChange}
                                     onKeyDown={(e) => {
                                         if (e.key === 'Escape') {
@@ -522,7 +549,6 @@ const Notes = () => {
                                         color: 'var(--text-primary)',
                                         padding: '0.75rem',
                                         boxShadow: 'none',
-                                        outline: 'none',
                                         scrollbarWidth: 'thin'
                                     }}
                                 />

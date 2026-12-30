@@ -94,7 +94,9 @@ const TaskComposerPanel = ({ onClose, onTaskAdded, isMobile }) => {
                     </div>
                 </div>
                 <button
+                    type="button"
                     onClick={onClose}
+                    aria-label="Close task composer"
                     style={{
                         width: '36px',
                         height: '36px',

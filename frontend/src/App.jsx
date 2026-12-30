@@ -517,6 +517,7 @@ function App() {
 
     const [tasks, setTasks] = useState([]);
     const [tasksLoading, setTasksLoading] = useState(true);
+    const [tasksError, setTasksError] = useState(null);
     // Always start in the checking state: startup probes /api/auth/me so a
     // valid HttpOnly cookie restores the session even without the local flag.
     const [checkingAuth, setCheckingAuth] = useState(true);
@@ -1062,7 +1063,11 @@ function App() {
                     authUser,
                     fetchHabits,
                     fetchStats,
-                    onTasksLoaded: setTasks,
+                    onTasksLoaded: (loadedTasks) => {
+                        setTasks(loadedTasks);
+                        setTasksError(null);
+                    },
+                    onTasksError: setTasksError,
                     onSpotifyStatusLoaded: setSpotifyConnected,
                     checkAndResetTasks,
                     chunkLoaders: LAZY_CHUNK_LOADERS
@@ -1215,9 +1220,13 @@ function App() {
                 const data = await response.json();
                 setTasks(data);
                 await db.tasks.bulkPut(data);
+                setTasksError(null);
+            } else {
+                setTasksError('Could not load tasks. Your saved tasks will appear when the server is reachable.');
             }
         } catch (error) {
             console.error('Refresh tasks failed:', error);
+            setTasksError('Could not load tasks. Check your connection and try again.');
         } finally {
             setTasksLoading(false);
         }
@@ -2290,6 +2299,7 @@ function App() {
                     <div
                         role="button"
                         tabIndex={0}
+                        aria-expanded={isTasksExpanded}
                         style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -2314,7 +2324,9 @@ function App() {
                     <button
                         type="button"
                         onClick={() => setShowTaskComposer((prev) => !prev)}
-                        title="Open task composer"
+                        title={showTaskComposer ? 'Close task composer' : 'Open task composer'}
+                        aria-label={showTaskComposer ? 'Close task composer' : 'Open task composer'}
+                        aria-expanded={showTaskComposer}
                         style={{
                             width: isMobile ? '40px' : '42px',
                             height: isMobile ? '40px' : '42px',
@@ -2354,6 +2366,9 @@ function App() {
                                 onClearAll={handleClearAll}
                                 onFinalizeProductivity={handleFinalizeProductivity}
                                 onReorder={handleTasksReorder}
+                                error={tasksError}
+                                onRetry={fetchTasksInternal}
+                                onCreateTask={() => setShowTaskComposer(true)}
                             />
                         </Suspense>
                     ))}
@@ -2813,9 +2828,12 @@ function App() {
                         {user && (
                             <>
                                 <button
+                                    type="button"
                                     onClick={() => setShowHeatmap(!showHeatmap)}
                                     className="header-icon-btn"
                                     title={showHeatmap ? 'Hide Heatmap' : 'Show Heatmap'}
+                                    aria-label={showHeatmap ? 'Hide heatmap' : 'Show heatmap'}
+                                    aria-pressed={showHeatmap}
                                     style={{
                                         display: isMobile ? 'none' : 'flex',
                                         color: showHeatmap ? 'var(--accent-color)' : 'var(--text-primary)'
@@ -2824,9 +2842,11 @@ function App() {
                                     <BarChart3 size={18} />
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={() => setShowCalendar(true)}
                                     className="header-icon-btn"
                                     title="Calendar"
+                                    aria-label="Open calendar"
                                     style={{
                                         color: 'var(--text-primary)',
                                         padding: isMobile ? '5px' : '0',
@@ -2837,6 +2857,7 @@ function App() {
                                     <CalendarDays size={isMobile ? 20 : 18} />
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={() => setShowCalculator(true)}
                                     className="header-icon-btn"
                                     title="Calculator"
@@ -2851,9 +2872,12 @@ function App() {
                                     <Calculator size={isMobile ? 20 : 18} />
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={() => setShowFriends((prev) => !prev)}
                                     className="header-icon-btn"
                                     title="Friends"
+                                    aria-label={showFriends ? 'Close friends' : 'Open friends'}
+                                    aria-pressed={showFriends}
                                     style={{
                                         color: showFriends ? 'var(--accent-color)' : 'var(--text-primary)',
                                         padding: isMobile ? '5px' : '0',
@@ -2864,9 +2888,11 @@ function App() {
                                     <Users size={18} />
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={() => setShowHistory(true)}
                                     className="header-icon-btn"
                                     title="History Vault"
+                                    aria-label="Open history vault"
                                     style={{
                                         color: 'var(--text-primary)',
                                         padding: isMobile ? '5px' : '0',
@@ -2877,8 +2903,10 @@ function App() {
                                     <HistoryIcon size={isMobile ? 20 : 18} />
                                 </button>
                                 <button
+                                    type="button"
                                     className="settings-btn"
                                     onClick={() => setShowSettings(true)}
+                                    aria-label="Open settings"
                                     style={{
                                         background: 'var(--bg-card)',
                                         border: '1px solid var(--border-color)',
@@ -3060,7 +3088,9 @@ function App() {
                     >
                         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.75rem' }}>
                             <button
+                                type="button"
                                 onClick={() => setShowCalendar(false)}
+                                aria-label="Close calendar"
                                 style={{
                                     background: 'var(--bg-card)',
                                     border: '1px solid var(--border-color)',

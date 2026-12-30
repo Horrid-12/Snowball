@@ -7,6 +7,7 @@ import {Calendar as CalendarIcon,CalendarRange, Check,
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../db/db';
 import { apiFetch } from '../utils/apiClient.js';
+import { nativeConfirm } from '../utils/confirm.js';
 import { isEventOnDate } from '../utils/eventRecurrence.js';
 import { parseRecurrencePhrase } from '../utils/recurrencePhrase.js';
 import { getReadableTextColor, getTagColor, loadTagColors, normalizeHexColor, parseTags, saveTagColors, syncTagColorsToServer } from '../utils/tagColors.js';
@@ -231,13 +232,21 @@ const makeEventPayload = (data) => {
 // Memoized import row: toggling one checkbox is an O(1) props diff per row instead
 // of re-rendering all ~250 listed events on every selection change.
 const GoogleEventRow = memo(({ ev, isImported, isSelected, onToggle, rruleLabel }) => (
-    <div onClick={() => !isImported && onToggle(ev.google_event_id)} style={{
-        display: 'flex', alignItems: 'center', gap: '1rem', padding: '1rem',
-        borderBottom: '1px solid var(--border-color)',
-        backgroundColor: isImported ? 'var(--bg-primary)' : isSelected ? 'rgba(var(--accent-rgb), 0.1)' : 'transparent',
-        cursor: isImported ? 'default' : 'pointer',
-        opacity: isImported ? 0.6 : 1
-    }}>
+    <button
+        type="button"
+        onClick={() => !isImported && onToggle(ev.google_event_id)}
+        disabled={isImported}
+        aria-pressed={isSelected}
+        aria-label={`${isImported ? 'Already imported' : isSelected ? 'Deselect' : 'Select'} event ${ev.title}`}
+        style={{
+            display: 'flex', alignItems: 'center', gap: '1rem', padding: '1rem',
+            width: '100%', textAlign: 'left', fontFamily: 'inherit', color: 'inherit',
+            borderBottom: '1px solid var(--border-color)',
+            backgroundColor: isImported ? 'var(--bg-primary)' : isSelected ? 'rgba(var(--accent-rgb), 0.1)' : 'transparent',
+            cursor: isImported ? 'default' : 'pointer',
+            opacity: isImported ? 0.6 : 1
+        }}
+    >
         <div style={{
             width: '20px', height: '20px', borderRadius: '50%',
             border: `2px solid ${isImported || isSelected ? 'var(--calendar-highlight)' : 'var(--text-secondary)'}`,
@@ -256,7 +265,7 @@ const GoogleEventRow = memo(({ ev, isImported, isSelected, onToggle, rruleLabel 
                 {rruleLabel && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}><Repeat size={11} /> {rruleLabel}</span>}
             </div>
         </div>
-    </div>
+    </button>
 ));
 
 // Memoized month-grid cell: clicking a day (selectedDate change) re-renders only the
@@ -266,12 +275,19 @@ const CalendarCell = memo(({ dateStr, day, currentMonth, isToday, isSelected, da
     const ddayEvents = dayEvents.filter(e => e.is_dday && String(e.event_date).slice(0, 10) === dateStr);
 
     return (
-        <div
+        <button
+            type="button"
             onClick={() => onSelect(new Date(`${dateStr}T00:00:00`))}
+            aria-label={`Select ${dateStr}`}
+            aria-pressed={isSelected}
             style={{
                 minHeight: '80px',
                 minWidth: 0,
                 containerType: 'inline-size',
+                width: '100%',
+                fontFamily: 'inherit',
+                color: 'inherit',
+                textAlign: 'left',
                 padding: '4px',
                 borderRadius: '0.5rem',
                 border: isSelected ? '2px solid var(--calendar-highlight)' : '1px solid var(--border-color)',
@@ -367,7 +383,7 @@ const CalendarCell = memo(({ dateStr, day, currentMonth, isToday, isSelected, da
                     })}
                 </div>
             )}
-        </div>
+        </button>
     );
 });
 
@@ -419,7 +435,7 @@ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                                 ? `Import Event — edit before saving${importRemaining > 0 ? ` (${importRemaining} more behind it)` : ''}`
                                 : 'Add Event')}
                         </span>
-                        <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={20} /></button>
+                        <button type="button" onClick={onClose} aria-label="Close event form" style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={20} /></button>
                     </h2>
                     <form onSubmit={(e) => { e.preventDefault(); onSubmit(formData); }} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                         <div>
@@ -472,9 +488,11 @@ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                                 </div>
                             </div>
                         )}
-                        <div
+                        <button
+                            type="button"
                             onClick={() => setFormData(prev => ({ ...prev, is_all_day: !prev.is_all_day }))}
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', userSelect: 'none' }}
+                            aria-pressed={formData.is_all_day}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', userSelect: 'none', background: 'none', border: 'none', padding: 0, color: 'inherit', fontFamily: 'inherit', alignSelf: 'flex-start' }}
                         >
                             <div style={{
                                 width: '20px', height: '20px', minWidth: '20px', minHeight: '20px',
@@ -487,7 +505,7 @@ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                                 {formData.is_all_day && <Check size={13} color="var(--on-accent)" strokeWidth={3} />}
                             </div>
                             <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>All Day</span>
-                        </div>
+                        </button>
                         <div>
                             <label style={{ display: 'block', marginBottom: '0.25rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Repeat</label>
                             <select
@@ -654,9 +672,11 @@ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                         </div>
 
                         <div style={{ padding: '1rem', backgroundColor: 'var(--bg-secondary)', borderRadius: '0.5rem', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
-                            <div
+                            <button
+                                type="button"
                                 onClick={() => setFormData(prev => ({ ...prev, is_dday: !prev.is_dday }))}
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', userSelect: 'none' }}
+                                aria-pressed={formData.is_dday}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', userSelect: 'none', background: 'none', border: 'none', padding: 0, color: 'inherit', fontFamily: 'inherit' }}
                             >
                                 <div style={{
                                     width: '20px', height: '20px', minWidth: '20px', minHeight: '20px',
@@ -669,7 +689,7 @@ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                                     {formData.is_dday && <Check size={13} color="var(--on-accent)" strokeWidth={3} />}
                                 </div>
                                 <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>Enable D-Day Countdown</span>
-                            </div>
+                            </button>
                             {formData.is_dday && (
                                 <p style={{ margin: '0.5rem 0 0 1.85rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                                     Counts down to this event&apos;s start date.
@@ -1002,7 +1022,7 @@ const Calendar = ({ resetOffsetHours = 0 }) => {
     }, []);
 
     const handleDisconnectGoogle = useCallback(async () => {
-        if (!window.confirm('Are you sure you want to disconnect Google Calendar?')) return;
+        if (!(await nativeConfirm('Are you sure you want to disconnect Google Calendar?'))) return;
         setSyncing(true);
         try {
             const res = await apiFetch('/api/calendar/google/disconnect', { method: 'DELETE' });
@@ -1829,7 +1849,7 @@ const importSelectedGoogleEvents = useCallback(() => {
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                 <Cloud color="#4285F4" /> Import Google Events
                             </div>
-                            <button onClick={() => setShowGoogleSync(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={20} /></button>
+                            <button type="button" onClick={() => setShowGoogleSync(false)} aria-label="Close Google Calendar sync" style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={20} /></button>
                         </h2>
 
                         {googleStatus.email && (
@@ -1857,8 +1877,7 @@ const importSelectedGoogleEvents = useCallback(() => {
                                         border: '1px solid var(--border-color)',
                                         backgroundColor: 'var(--bg-primary)',
                                         color: 'var(--text-primary)',
-                                        fontSize: '0.9rem',
-                                        outline: 'none'
+                                        fontSize: '0.9rem'
                                     }}
                                 >
                                     {googleCalendars.map((c) => (
@@ -1929,6 +1948,9 @@ const importSelectedGoogleEvents = useCallback(() => {
             <style>{`
                 .spin { animation: spin 1s linear infinite; }
                 @keyframes spin { 100% { transform: rotate(360deg); } }
+                @media (prefers-reduced-motion: reduce) {
+                    .spin { animation: none; }
+                }
 
                 /* 7 columns on a phone leaves ~37px of usable cell width, which cannot
                    hold the 24px day pill plus the "Today" caption. Hide the caption as

@@ -1820,11 +1820,10 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
             }}
         >
             {/* Header */}
-            <div
-                onClick={(event) => {
-                    if (event.target.closest('button, select')) return;
-                    setIsExpanded(!isExpanded);
-                }}
+            <button
+                type="button"
+                onClick={() => setIsExpanded(!isExpanded)}
+                aria-expanded={isExpanded}
                 style={{
                     padding: '0.75rem 1rem',
                     background: 'var(--bg-secondary)',
@@ -1832,6 +1831,11 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     cursor: 'pointer',
+                    border: 'none',
+                    width: '100%',
+                    fontFamily: 'inherit',
+                    color: 'inherit',
+                    textAlign: 'left',
                     borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none'
                 }}
             >
@@ -1884,7 +1888,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                         <ChevronDown size={16} style={{ color: 'var(--text-secondary)' }} />
                     )}
                 </div>
-            </div>
+            </button>
 
             {isExpanded && (
                 <div style={{ padding: '0.9rem 1rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
@@ -2037,6 +2041,7 @@ const DeepWorkTimer = ({ tasks = [], resetOffsetHours = 0 }) => {
                         <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
                             <input
                                 type="text"
+                                aria-label="New subject name"
                                 value={newSubjectName}
                                 onChange={(e) => setNewSubjectName(e.target.value)}
                                 onKeyDown={(e) => {

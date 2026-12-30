@@ -915,7 +915,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-overlay { position: fixed; inset: 0; z-index: 3000; background: var(--bg-primary); color: var(--text-primary); display: flex; min-width: 0; min-height: 0; overflow: hidden; }
                 .wd-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; height: 100%; overflow: hidden; }
                 .wd-topbar { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); flex-wrap: wrap; }
-                .wd-title-input { flex: 1; min-width: 140px; border: none; background: transparent; color: var(--text-primary); font-size: 1rem; font-weight: 700; padding: 0.35rem 0.25rem; outline: none; }
+                .wd-title-input { flex: 1; min-width: 140px; border: none; background: transparent; color: var(--text-primary); font-size: 1rem; font-weight: 700; padding: 0.35rem 0.25rem; }
                 .wd-save-state { font-size: 0.72rem; color: var(--text-secondary); white-space: nowrap; }
                 .wd-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); cursor: pointer; flex-shrink: 0; }
                 .wd-icon-btn:hover { background: var(--bg-card); color: var(--text-primary); }
@@ -930,7 +930,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 .wd-sidebar-actions { display: flex; gap: 0.35rem; }
                 .wd-sidebar-actions .wd-primary-btn { flex: 1; justify-content: center; }
                 .wd-search { display: flex; align-items: center; gap: 0.4rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.4rem 0.55rem; color: var(--text-secondary); }
-                .wd-search input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary); font-size: 0.78rem; outline: none; }
+                .wd-search input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary); font-size: 0.78rem; }
                 .wd-tabs { display: flex; gap: 0.25rem; }
                 .wd-tab { background: transparent; border: 1px solid transparent; color: var(--text-secondary); border-radius: 999px; padding: 0.25rem 0.6rem; font-size: 0.72rem; font-weight: 600; cursor: pointer; }
                 .wd-tab.active { background: color-mix(in srgb, var(--accent-color) 14%, transparent); color: var(--accent-color); border-color: var(--border-color); }
@@ -1007,9 +1007,9 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                     .wd-page-gutter { height: 0 !important; margin: 0 !important; padding: 0 !important; border: none !important; background: none !important; break-after: page; break-inside: avoid; }
                     .wd-page-gutter span { display: none; }
                     .wd-image-handle, .wd-image-tools { display: none !important; }
-                    .wd-image-node .wd-image { outline: none !important; }
+                    .wd-image-node .wd-image { }
                 }
-                .wd-prose { outline: none; font-family: Georgia, 'Times New Roman', serif; font-size: 12pt; line-height: 1.6; min-height: 100%; }
+                .wd-prose { font-family: Georgia, 'Times New Roman', serif; font-size: 12pt; line-height: 1.6; min-height: 100%; }
                 .wd-prose p { margin: 0 0 0.6em; }
                 .wd-prose h1 { font-size: 24pt; line-height: 1.25; margin: 0 0 0.7em; }
                 .wd-prose h2 { font-size: 18pt; line-height: 1.3; margin: 0 0 0.6em; }
@@ -1832,7 +1832,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 )}
 
                 <style>{`
-                    .wd-prose .ProseMirror { min-height: ${dims.contentHeight}px; outline: none; }
+                    .wd-prose .ProseMirror { min-height: ${dims.contentHeight}px; }
                 `}</style>
             </div>
         </div>

@@ -139,6 +139,7 @@ const TaskForm = ({ onTaskAdded }) => {
                 <input
                     type="text"
                     name="title"
+                    aria-label="Task title"
                     placeholder="Task Title *"
                     value={formData.title}
                     onChange={handleChange}
@@ -146,6 +147,7 @@ const TaskForm = ({ onTaskAdded }) => {
                 />
                 <textarea
                     name="description"
+                    aria-label="Task description"
                     placeholder="Description"
                     value={formData.description}
                     onChange={handleChange}
@@ -160,6 +162,7 @@ const TaskForm = ({ onTaskAdded }) => {
                         <input
                             type="date"
                             name="date"
+                            aria-label="Task date"
                             value={formData.date}
                             onChange={handleChange}
                             onClick={(e) => e.target.showPicker?.()}
@@ -171,16 +174,18 @@ const TaskForm = ({ onTaskAdded }) => {
                         <input
                             type="text"
                             name="time"
+                            aria-label="Task time (HH:MM)"
                             placeholder="HH:MM"
                             value={formData.time}
                             onChange={handleChange}
-                            style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'transparent', border: 'none', padding: 0, width: '45px', outline: 'none' }}
+                            style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'transparent', border: 'none', padding: 0, width: '45px' }}
                         />
                     </div>
                 </div>
                 <input
                     type="text"
                     name="tags"
+                    aria-label="Subjects (comma-separated)"
                     placeholder="Subjects (comma-separated, e.g. Work, Health)"
                     value={formData.tags}
                     onChange={handleChange}
@@ -264,7 +269,6 @@ const TaskForm = ({ onTaskAdded }) => {
                             color: 'var(--text-primary)',
                             borderRadius: '0.5rem',
                             padding: '0.5rem 0.75rem',
-                            outline: 'none',
                             marginTop: '4px' // align with inputs
                         }}
                     >

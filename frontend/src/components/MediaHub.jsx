@@ -4,6 +4,7 @@ import { AppLauncher } from '@capacitor/app-launcher';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { apiFetch } from '../utils/apiClient';
+import { nativeConfirm } from '../utils/confirm.js';
 import { isTauriDesktop } from '../config.js';
 import YouTubePanel from './YouTubePanel.jsx';
 import { SkeletonBox, SkeletonCircle } from './Skeletons.jsx';
@@ -509,7 +510,7 @@ const MediaHub = ({ onReady, showSpotifyTab = true, showYoutubeTab = true }) => 
     };
     
     const handleSpotifyDisconnect = async () => {
-        if (!window.confirm('Disconnect Spotify account?')) return;
+        if (!(await nativeConfirm('Disconnect Spotify account?'))) return;
         try {
             const res = await apiFetch('/api/spotify/disconnect', { method: 'DELETE' });
             if (res.ok) {
