@@ -378,15 +378,25 @@ const MiniPreview = ({ tokens, themeStyle, visualIntensity }) => {
     );
 };
 
+const RECIPE_FIELDS = [
+    { key: 'bg', label: 'Background' },
+    { key: 'text', label: 'Text' },
+    { key: 'accent', label: 'Accent' },
+    { key: 'card', label: 'Card' },
+    { key: 'notes', label: 'Scratchpad' }
+];
+
 const LegacyCustomColors = ({ customColors, setCustomColors }) => {
+    const [drafts, setDrafts] = useState(() =>
+        Object.fromEntries(RECIPE_FIELDS.map(({ key }) => [key, customColors?.[key] || '']))
+    );
+
+    useEffect(() => {
+        if (!customColors) return;
+        setDrafts(Object.fromEntries(RECIPE_FIELDS.map(({ key }) => [key, customColors[key] || ''])));
+    }, [customColors]);
+
     if (!customColors || !setCustomColors) return null;
-    const fields = [
-        { key: 'bg', label: 'Background' },
-        { key: 'text', label: 'Text' },
-        { key: 'accent', label: 'Accent' },
-        { key: 'card', label: 'Card' },
-        { key: 'notes', label: 'Scratchpad' }
-    ];
 
     return (
         <div
@@ -419,7 +429,7 @@ const LegacyCustomColors = ({ customColors, setCustomColors }) => {
             <p style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', margin: 0 }}>
                 These five colors seed the Custom theme. Fine-tune individual components below.
             </p>
-            {fields.map((field) => (
+            {RECIPE_FIELDS.map((field) => (
                 <div
                     key={field.key}
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}
@@ -446,16 +456,31 @@ const LegacyCustomColors = ({ customColors, setCustomColors }) => {
                         <input
                             type="text"
                             className="theme-token-hex"
-                            value={customColors[field.key] || ''}
+                            value={drafts[field.key] ?? ''}
+                            inputMode="text"
+                            autoCapitalize="off"
+                            autoCorrect="off"
+                            spellCheck={false}
                             maxLength={7}
                             onChange={(event) => {
                                 const next = event.target.value.trim();
                                 if (!HEX_DRAFT.test(next)) return;
+                                setDrafts((prev) => ({ ...prev, [field.key]: next }));
                                 if (COMPLETE_HEX.test(next)) {
                                     setCustomColors((prev) => ({
                                         ...prev,
                                         [field.key]: normalizeHexColor(next, prev[field.key])
                                     }));
+                                }
+                            }}
+                            onBlur={(event) => {
+                                const normalized = normalizeHexColor(
+                                    event.target.value,
+                                    normalizeHexColor(customColors[field.key], '#ffffff')
+                                );
+                                setDrafts((prev) => ({ ...prev, [field.key]: normalized }));
+                                if (normalized !== customColors[field.key]) {
+                                    setCustomColors((prev) => ({ ...prev, [field.key]: normalized }));
                                 }
                             }}
                             aria-label={`${field.label} hex value`}
