@@ -49,7 +49,8 @@ const AuthModal = ({ onLogin }) => {
             }
             window.location.assign(data.url);
         } catch (err) {
-            setError(err.message || 'Could not start provider sign-in');
+            const message = typeof err === 'string' ? err : err?.message || '';
+            setError(message || 'Could not reach the server. Make sure the backend is running.');
             setLoading(false);
         }
     };
