@@ -13,7 +13,6 @@ import { Color, FontFamily, FontSize, LineHeight, TextStyle } from '@tiptap/exte
 import Underline from '@tiptap/extension-underline';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { saveAs } from 'file-saver';
 import {
     AlignCenter,
     AlignJustify,
@@ -66,6 +65,7 @@ import {
 } from '../../services/notesStorage.js';
 import { listVersions, recordVersion } from '../../services/versionHistory.js';
 import { nativeConfirm } from '../../utils/confirm.js';
+import { saveFileWithDialog } from '../../utils/saveFile.js';
 import { stripHtmlTags } from '../../utils/htmlUtils.js';
 import { expandInlineMathHtml } from '../../utils/mathSyntax.js';
 import {
@@ -657,27 +657,31 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
 
     // ------------------------------------------------------------- export
 
-    const downloadFile = (blob, fileName) => {
+    const downloadFile = async (blob, fileName) => {
+        setExportOpen(false);
         try {
-            saveAs(blob, fileName);
+            const result = await saveFileWithDialog(blob, fileName);
+            if (result?.saved && result.location) {
+                showNotice(`Saved to ${result.location}`);
+            }
         } catch (error) {
             showNotice(`Download failed: ${error?.message || error}`);
         }
-        setExportOpen(false);
     };
 
     const exportCurrent = async (kind) => {
         if (!editorRef.current || !activeDoc) return;
+        setExportOpen(false);
         const safeTitle = (titleRef.current || 'document').replace(/[\\/:*?"<>|]/g, '-');
         if (kind === 'md') {
-            downloadFile(
+            await downloadFile(
                 new Blob([editorRef.current.storage.markdown.getMarkdown()], { type: 'text/markdown;charset=utf-8' }),
                 `${safeTitle}.md`
             );
             return;
         }
         if (kind === 'txt') {
-            downloadFile(
+            await downloadFile(
                 new Blob([editorRef.current.getText()], { type: 'text/plain;charset=utf-8' }),
                 `${safeTitle}.txt`
             );
@@ -685,7 +689,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
         }
         if (kind === 'html') {
             const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(safeTitle)}</title><style>body{font-family:Georgia,serif;line-height:1.7;max-width:760px;margin:40px auto;padding:0 24px;color:#111}img{max-width:100%}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px 8px;text-align:left}blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:16px;color:#555}code{background:#f4f4f4;padding:2px 4px;border-radius:4px}pre{background:#f4f4f4;padding:12px;border-radius:8px;overflow:auto}</style></head><body><h1>${escapeHtml(safeTitle)}</h1>${expandInlineMathHtml(editorRef.current.getHTML())}</body></html>`;
-            downloadFile(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeTitle}.html`);
+            await downloadFile(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeTitle}.html`);
             return;
         }
         if (kind === 'docx') {
@@ -734,7 +738,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                     }
                 };
                 walk(editorRef.current.getJSON().content);
-                downloadFile(await Packer.toBlob(new Document({ sections: [{ children }] })), `${safeTitle}.docx`);
+                await downloadFile(await Packer.toBlob(new Document({ sections: [{ children }] })), `${safeTitle}.docx`);
             } catch (error) {
                 showNotice(`DOCX export failed: ${error?.message || error}`);
             }
@@ -754,8 +758,7 @@ const WordWorkspace = ({ onClose, initialId = null }) => {
                 doc.setFontSize(11);
                 const lines = doc.splitTextToSize(editorRef.current.getText(), dims.contentWidth);
                 doc.text(lines, dims.margin, dims.margin + 24);
-                saveAs(doc.output('blob'), `${safeTitle}.pdf`);
-                setExportOpen(false);
+                await downloadFile(doc.output('blob'), `${safeTitle}.pdf`);
             } catch (error) {
                 showNotice(`PDF export failed: ${error?.message || error}`);
             }

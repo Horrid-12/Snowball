@@ -3,6 +3,7 @@ package com.howwid.snowball;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Base64;
 import android.util.Log;
 
 import androidx.activity.result.ActivityResult;
@@ -24,6 +25,15 @@ public class DocumentSaverPlugin extends Plugin {
 
     @PluginMethod
     public void saveTextFile(PluginCall call) {
+        startCreateDocument(call, "saveTextFileResult");
+    }
+
+    @PluginMethod
+    public void saveBase64File(PluginCall call) {
+        startCreateDocument(call, "saveBase64FileResult");
+    }
+
+    private void startCreateDocument(PluginCall call, String callbackName) {
         String suggestedName = call.getString("suggestedName");
         String mimeType = call.getString("mimeType", "application/json");
 
@@ -37,11 +47,20 @@ public class DocumentSaverPlugin extends Plugin {
         intent.setType(mimeType);
         intent.putExtra(Intent.EXTRA_TITLE, suggestedName);
 
-        startActivityForResult(call, intent, "saveTextFileResult");
+        startActivityForResult(call, intent, callbackName);
     }
 
     @ActivityCallback
     private void saveTextFileResult(PluginCall call, ActivityResult result) {
+        handleSaveResult(call, result, false);
+    }
+
+    @ActivityCallback
+    private void saveBase64FileResult(PluginCall call, ActivityResult result) {
+        handleSaveResult(call, result, true);
+    }
+
+    private void handleSaveResult(PluginCall call, ActivityResult result, boolean decodeBase64) {
         if (call == null) {
             return;
         }
@@ -59,16 +78,19 @@ public class DocumentSaverPlugin extends Plugin {
 
             Uri uri = result.getData().getData();
             String content = call.getString("content", "");
+            byte[] bytes = decodeBase64
+                ? Base64.decode(content, Base64.DEFAULT)
+                : content.getBytes(StandardCharsets.UTF_8);
 
-            OutputStream outputStream = getContext().getContentResolver().openOutputStream(uri, "wt");
-            if (outputStream == null) {
-                call.reject("Could not open the selected file for writing.");
-                return;
+            try (OutputStream outputStream = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+                if (outputStream == null) {
+                    call.reject("Could not open the selected file for writing.");
+                    return;
+                }
+
+                outputStream.write(bytes);
+                outputStream.flush();
             }
-
-            outputStream.write(content.getBytes(StandardCharsets.UTF_8));
-            outputStream.flush();
-            outputStream.close();
 
             JSObject ret = new JSObject();
             ret.put("uri", uri.toString());

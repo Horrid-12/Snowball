@@ -14,7 +14,6 @@ import { TextStyle } from '@tiptap/extension-text-style';
 import Underline from '@tiptap/extension-underline';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { saveAs } from 'file-saver';
 import {
     Bold,
     Check,
@@ -70,6 +69,7 @@ import {
 import { deleteVersionsForItem, listVersions, recordVersion } from '../../services/versionHistory.js';
 import { nativeConfirm } from '../../utils/confirm.js';
 import { registerBackHandler } from '../../utils/backNavigation.js';
+import { saveFileWithDialog } from '../../utils/saveFile.js';
 import { getNotesBackAction } from './notesBackAction.js';
 import { stripHtmlTags } from '../../utils/htmlUtils.js';
 import {
@@ -1420,17 +1420,21 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         setLinkPromptValue('');
     }
 
-    const downloadFile = (blob, fileName) => {
+    const downloadFile = async (blob, fileName) => {
+        setExportOpen(false);
         try {
-            saveAs(blob, fileName);
+            const result = await saveFileWithDialog(blob, fileName);
+            if (result?.saved && result.location) {
+                showNotice(`Saved to ${result.location}`);
+            }
         } catch (error) {
             showNotice(`Download failed: ${error?.message || error}`);
         }
-        setExportOpen(false);
     };
 
     const exportCurrent = async (kind) => {
         if (!editorRef.current || !activeRecord) return;
+        setExportOpen(false);
         const safeTitle = (titleRef.current || 'note').replace(/[\\/:*?"<>|]/g, '-');
 
         if (kind === 'md') {
@@ -1438,7 +1442,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 modeRef.current === 'source'
                     ? sourceRef.current
                     : editorRef.current.storage.markdown.getMarkdown();
-            downloadFile(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }), `${safeTitle}.md`);
+            await downloadFile(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }), `${safeTitle}.md`);
             return;
         }
 
@@ -1448,7 +1452,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 : editorJsonToDocument(editorRef.current.getJSON());
 
         if (kind === 'txt') {
-            downloadFile(
+            await downloadFile(
                 new Blob([documentToText(documentModel)], { type: 'text/plain;charset=utf-8' }),
                 `${safeTitle}.txt`
             );
@@ -1456,13 +1460,13 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         }
         if (kind === 'html') {
             const html = renderStandaloneHtml(documentModel, { title: titleRef.current || safeTitle });
-            downloadFile(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeTitle}.html`);
+            await downloadFile(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeTitle}.html`);
             return;
         }
         if (kind === 'docx') {
             try {
                 const blob = await buildDocxBlob(documentModel, { title: titleRef.current || safeTitle });
-                downloadFile(blob, `${safeTitle}.docx`);
+                await downloadFile(blob, `${safeTitle}.docx`);
             } catch (error) {
                 showNotice(`DOCX export failed: ${error?.message || error}`);
             }
@@ -1471,10 +1475,11 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         if (kind === 'pdf') {
             try {
                 const blob = await buildPdfBlob(documentModel, { title: titleRef.current || safeTitle });
-                downloadFile(blob, `${safeTitle}.pdf`);
+                await downloadFile(blob, `${safeTitle}.pdf`);
             } catch (error) {
                 showNotice(`PDF export failed: ${error?.message || error}`);
             }
+            return;
         }
         if (kind === 'pptx') {
             try {
@@ -1498,7 +1503,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                     fontSize: 16,
                     valign: 'top'
                 });
-                downloadFile(await presentation.write({ outputType: 'blob' }), `${safeTitle}.pptx`);
+                await downloadFile(await presentation.write({ outputType: 'blob' }), `${safeTitle}.pptx`);
             } catch (error) {
                 showNotice(`PowerPoint export failed: ${error?.message || error}`);
             }

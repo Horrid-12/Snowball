@@ -1,13 +1,7 @@
 {
   "identifier": "desktop-capability",
-  "platforms": [
-    "macOS",
-    "windows",
-    "linux"
-  ],
-  "windows": [
-    "main"
-  ],
+  "platforms": ["macOS", "windows", "linux"],
+  "windows": ["main"],
   "permissions": [
     "dialog:default",
     "dialog:allow-open",
@@ -15,6 +9,8 @@
     "dialog:allow-message",
     "dialog:allow-ask",
     "fs:default",
+    "fs:allow-write-file",
+    "fs:allow-write-text-file",
     "notification:default",
     "process:default",
     "updater:default",

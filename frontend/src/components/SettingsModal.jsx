@@ -1,8 +1,6 @@
 import { App as CapacitorApp } from '@capacitor/app';
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 import { Device } from '@capacitor/device';
-import { save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { writeTextFile } from '@tauri-apps/plugin-fs';
 import {
     BarChart2,
     Calendar,
@@ -36,6 +34,7 @@ import { nativeConfirm } from '../utils/confirm.js';
 import { DASHBOARD_CARD_CONFIG, getStoredCardPreferences, saveCardPreferences } from '../utils/dashboardCards.js';
 import { PROFILE_ICON_PRESETS, ProfileIcon } from '../utils/profileIcons.jsx';
 import { connectSpotify, disconnectSpotify, getCachedSpotifyStatus } from '../utils/spotifyStatus.js';
+import { saveFileWithDialog } from '../utils/saveFile.js';
 import {
     applyThemesAndTagsBackup as applyThemesAndTagsBackupUtil,
     readThemesAndTagsBackupText
@@ -75,7 +74,6 @@ const isNativeAndroidRuntime =
     window.Capacitor &&
     Capacitor.isNativePlatform() &&
     Capacitor.getPlatform() === 'android';
-const DocumentSaver = registerPlugin('DocumentSaver');
 
 const backupFileName = () => `snowball_themes_tags_backup_${new Date().toISOString().slice(0, 10)}.json`;
 
@@ -1390,53 +1388,15 @@ const SettingsModal = ({
         setThemeBackupStatus({ text: '', error: false });
 
         try {
-            if (isTauriDesktop) {
-                const targetPath = await saveDialog({
-                    defaultPath: fileName,
-                    filters: [{ name: 'JSON', extensions: ['json'] }]
-                });
-                if (!targetPath) return;
-                await writeTextFile(targetPath, payload);
-                setThemeBackupStatus({ text: `Theme backup saved to ${targetPath}`, error: false });
-                return;
+            const result = await saveFileWithDialog(payload, fileName, {
+                description: 'Snowball theme backup',
+                mimeType: 'application/json',
+                extensions: ['json']
+            });
+            if (!result?.saved) return;
+            if (result.location && (result.method === 'tauri' || result.method === 'android')) {
+                setThemeBackupStatus({ text: `Theme backup saved to ${result.location}`, error: false });
             }
-
-            if (isNativeAndroidRuntime) {
-                const result = await DocumentSaver.saveTextFile({
-                    suggestedName: fileName,
-                    mimeType: 'application/json',
-                    content: payload
-                });
-                if (!result?.uri) {
-                    return;
-                }
-                setThemeBackupStatus({ text: `Theme backup saved to ${result.uri}`, error: false });
-                return;
-            }
-
-            if (typeof window !== 'undefined' && 'showSaveFilePicker' in window) {
-                const handle = await window.showSaveFilePicker({
-                    suggestedName: fileName,
-                    types: [
-                        {
-                            description: 'Snowball theme backup',
-                            accept: { 'application/json': ['.json'] }
-                        }
-                    ]
-                });
-                const writable = await handle.createWritable();
-                await writable.write(payload);
-                await writable.close();
-                return;
-            }
-
-            const blob = new Blob([payload], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = fileName;
-            a.click();
-            URL.revokeObjectURL(url);
         } catch (error) {
             console.error('Failed to export themes and tags', error);
             const message = error?.message || error?.toString?.() || 'Unknown error';
