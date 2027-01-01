@@ -72,7 +72,16 @@ import { nativeConfirm } from '../../utils/confirm.js';
 import { registerBackHandler } from '../../utils/backNavigation.js';
 import { getNotesBackAction } from './notesBackAction.js';
 import { stripHtmlTags } from '../../utils/htmlUtils.js';
-import { expandInlineMathHtml } from '../../utils/mathSyntax.js';
+import {
+    documentToHtml,
+    documentToText,
+    editorJsonToDocument,
+    markdownToDocument,
+    renderStandaloneHtml
+} from '../../utils/noteDocument.js';
+import { buildDocxBlob } from '../../utils/noteDocx.js';
+import { buildPdfBlob } from '../../utils/notePdf.js';
+import { docxToMarkdown, htmlToMarkdown, pdfToMarkdown } from '../../utils/noteImport.js';
 import {
     compareText,
     DEFAULT_FOLDER,
@@ -1425,70 +1434,35 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         const safeTitle = (titleRef.current || 'note').replace(/[\\/:*?"<>|]/g, '-');
 
         if (kind === 'md') {
-            const markdown = editorRef.current.storage.markdown.getMarkdown();
+            const markdown =
+                modeRef.current === 'source'
+                    ? sourceRef.current
+                    : editorRef.current.storage.markdown.getMarkdown();
             downloadFile(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }), `${safeTitle}.md`);
             return;
         }
+
+        const documentModel =
+            modeRef.current === 'source'
+                ? markdownToDocument(sourceRef.current || '')
+                : editorJsonToDocument(editorRef.current.getJSON());
+
         if (kind === 'txt') {
             downloadFile(
-                new Blob([editorRef.current.getText()], { type: 'text/plain;charset=utf-8' }),
+                new Blob([documentToText(documentModel)], { type: 'text/plain;charset=utf-8' }),
                 `${safeTitle}.txt`
             );
             return;
         }
         if (kind === 'html') {
-            const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(
-                safeTitle
-            )}</title><style>body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.7;max-width:760px;margin:40px auto;padding:0 24px;color:#111}img{max-width:100%}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px 8px;text-align:left}blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:16px;color:#555}code{background:#f4f4f4;padding:2px 4px;border-radius:4px}pre{background:#f4f4f4;padding:12px;border-radius:8px;overflow:auto}</style></head><body><h1>${escapeHtml(
-                safeTitle
-            )}</h1>${expandInlineMathHtml(editorRef.current.getHTML())}</body></html>`;
+            const html = renderStandaloneHtml(documentModel, { title: titleRef.current || safeTitle });
             downloadFile(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeTitle}.html`);
             return;
         }
         if (kind === 'docx') {
             try {
-                const { Document, Packer, Paragraph, TextRun, HeadingLevel } = await import('docx');
-                const children = [new Paragraph({ text: safeTitle, heading: HeadingLevel.HEADING_1 })];
-                const walk = (nodes) => {
-                    for (const node of nodes || []) {
-                        if (node.type === 'paragraph' || node.type === 'heading') {
-                            const runs = (node.content || [])
-                                .filter((child) => child.type === 'text')
-                                .map(
-                                    (child) =>
-                                        new TextRun({
-                                            text: child.text || '',
-                                            bold: Boolean(child.marks?.some((mark) => mark.type === 'bold')),
-                                            italics: Boolean(child.marks?.some((mark) => mark.type === 'italic')),
-                                            strike: Boolean(child.marks?.some((mark) => mark.type === 'strike'))
-                                        })
-                                );
-                            children.push(
-                                new Paragraph({
-                                    children: runs.length ? runs : [new TextRun('')],
-                                    heading:
-                                        node.type === 'heading'
-                                            ? [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3][
-                                                  (node.attrs?.level || 1) - 1
-                                              ] || HeadingLevel.HEADING_3
-                                            : undefined
-                                })
-                            );
-                        } else if (node.type === 'listItem' || node.type === 'taskItem') {
-                            const text = stripHtmlTags(
-                                (node.content || [])
-                                    .flatMap((child) => (child.content || []).map((textNode) => textNode.text || ''))
-                                    .join(' ')
-                            );
-                            children.push(new Paragraph({ text, bullet: { level: 0 } }));
-                        } else if (node.content) {
-                            walk(node.content);
-                        }
-                    }
-                };
-                walk(editorRef.current.getJSON().content);
-                const doc = new Document({ sections: [{ children }] });
-                downloadFile(await Packer.toBlob(doc), `${safeTitle}.docx`);
+                const blob = await buildDocxBlob(documentModel, { title: titleRef.current || safeTitle });
+                downloadFile(blob, `${safeTitle}.docx`);
             } catch (error) {
                 showNotice(`DOCX export failed: ${error?.message || error}`);
             }
@@ -1496,15 +1470,8 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         }
         if (kind === 'pdf') {
             try {
-                const { default: jsPDF } = await import('jspdf');
-                const doc = new jsPDF();
-                doc.setFontSize(18);
-                doc.text(safeTitle, 16, 20);
-                doc.setFontSize(11);
-                const lines = doc.splitTextToSize(editorRef.current.getText(), 178);
-                doc.text(lines, 16, 32);
-                saveAs(doc.output('blob'), `${safeTitle}.pdf`);
-                setExportOpen(false);
+                const blob = await buildPdfBlob(documentModel, { title: titleRef.current || safeTitle });
+                downloadFile(blob, `${safeTitle}.pdf`);
             } catch (error) {
                 showNotice(`PDF export failed: ${error?.message || error}`);
             }
@@ -1523,7 +1490,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                     bold: true,
                     color: '363636'
                 });
-                slide.addText(editorRef.current.getText(), {
+                slide.addText(documentToText(documentModel), {
                     x: 0.5,
                     y: 1.5,
                     w: 9,
@@ -1542,19 +1509,32 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         setImportOpen(false);
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = kind === 'docx' ? '.docx' : kind === 'md' ? '.md,.markdown' : '.txt';
+        input.accept =
+            kind === 'docx'
+                ? '.docx'
+                : kind === 'md'
+                  ? '.md,.markdown'
+                  : kind === 'html'
+                    ? '.html,.htm'
+                    : kind === 'pdf'
+                      ? '.pdf'
+                      : '.txt';
         input.onchange = async (event) => {
             const file = event.target.files?.[0];
             if (!file) return;
-            const baseTitle = file.name.replace(/\.(docx|md|markdown|txt)$/i, '') || 'Imported note';
+            const baseTitle = file.name.replace(/\.(docx|md|markdown|html?|pdf|txt)$/i, '') || 'Imported note';
             await flushSave();
 
             try {
                 let body = '';
-                if (kind === 'docx') {
-                    const [{ default: mammoth }] = await Promise.all([import('mammoth')]);
-                    const result = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
-                    body = result.value;
+                if (kind === 'docx' || kind === 'html' || kind === 'pdf') {
+                    const markdown =
+                        kind === 'docx'
+                            ? await docxToMarkdown(await file.arrayBuffer())
+                            : kind === 'html'
+                              ? await htmlToMarkdown(await file.text())
+                              : await pdfToMarkdown(await file.arrayBuffer());
+                    body = documentToHtml(markdownToDocument(markdown));
                 } else {
                     const text = await file.text();
                     if (kind === 'md') {
@@ -1922,6 +1902,12 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                                     </button>
                                     <button type="button" onClick={() => importFile('docx')}>
                                         Word (.docx)
+                                    </button>
+                                    <button type="button" onClick={() => importFile('html')}>
+                                        HTML (.html)
+                                    </button>
+                                    <button type="button" onClick={() => importFile('pdf')}>
+                                        PDF (.pdf)
                                     </button>
                                 </div>
                             )}

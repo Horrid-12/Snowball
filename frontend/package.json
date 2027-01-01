@@ -19,7 +19,8 @@
                             "@vitejs/plugin-react":  "^5.1.4",
                             "typescript":  "^5.9.3",
                             "vite":  "^7.3.5",
-                            "vite-plugin-compression":  "^0.5.1"
+                            "vite-plugin-compression":  "^0.5.1",
+                            "jsdom":  "^31.3.0"
                         },
     "dependencies":  {
                          "@aparajita/capacitor-biometric-auth":  "^10.0.0",
@@ -72,8 +73,13 @@
                          "katex":  "^0.19.1",
                          "lucide-react":  "^0.575.0",
                          "mammoth":  "^1.12.0",
+                         "markdown-it":  "^15.3.0",
+                         "markdown-it-task-lists":  "^2.1.1",
+                         "pdfjs-dist":  "^6.5.438",
                          "mermaid":  "^12.4.1",
                          "pptxgenjs":  "^4.0.1",
+                         "turndown":  "^7.2.5",
+                         "turndown-plugin-gfm":  "^1.0.2",
                          "react":  "^19.2.4",
                          "react-dom":  "^19.2.4",
                          "tiptap-markdown":  "^0.9.0",
