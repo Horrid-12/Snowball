@@ -15,6 +15,7 @@ import Underline from '@tiptap/extension-underline';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import {
+    BookOpen,
     Bold,
     Check,
     Code,
@@ -174,6 +175,7 @@ const toolbarButton = (active = false) => ({
 });
 
 const WordWorkspaceLazy = lazy(() => import('../word/WordWorkspace.jsx'));
+const PdfViewerLazy = lazy(() => import('./PdfViewer.jsx'));
 
 const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     const isOnline = useOnline();
@@ -198,6 +200,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
     const [infoOpen, setInfoOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1100 : true));
     const [graphOpen, setGraphOpen] = useState(false);
     const [wordTargetId, setWordTargetId] = useState(null);
+    const [pdfViewerFile, setPdfViewerFile] = useState(null);
     const [newFormat, setNewFormat] = useState('note');
     const [templatesOpen, setTemplatesOpen] = useState(false);
     const [historyOpen, setHistoryOpen] = useState(false);
@@ -668,6 +671,38 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         if (String(id) === String(activeIdRef.current)) {
             setActiveId(nextNotes[0]?.id || null);
         }
+    }
+
+    async function emptyTrash() {
+        const trashNotes = notesRef.current.filter((note) => parseNoteContent(note.content).meta.trashed);
+        if (!trashNotes.length) return;
+        const countLabel = trashNotes.length === 1 ? '1 note' : `${trashNotes.length} notes`;
+        if (
+            !(await nativeConfirm(
+                `Permanently delete all ${countLabel} in Trash? This cannot be undone.`
+            ))
+        ) {
+            return;
+        }
+        const trashIds = new Set(trashNotes.map((note) => String(note.id)));
+        if (activeIdRef.current && trashIds.has(String(activeIdRef.current)) && dirtyRef.current) {
+            await flushSave();
+        }
+        await Promise.all(
+            trashNotes.map(async (note) => {
+                const id = String(note.id);
+                await deleteNoteForever(id, { isOnline: isOnlineRef.current });
+                await deleteVersionsForItem(id);
+            })
+        );
+        const nextNotes = notesRef.current.filter((note) => !trashIds.has(String(note.id)));
+        notesRef.current = nextNotes;
+        setNotes(nextNotes);
+        if (activeIdRef.current && trashIds.has(String(activeIdRef.current))) {
+            const next = nextNotes.find((note) => !parseNoteContent(note.content).meta.trashed) || nextNotes[0];
+            setActiveId(next?.id || null);
+        }
+        showNotice(`Cleared ${countLabel} from Trash.`);
     }
 
     async function openHistory() {
@@ -1538,7 +1573,15 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                             ? await docxToMarkdown(await file.arrayBuffer())
                             : kind === 'html'
                               ? await htmlToMarkdown(await file.text())
-                              : await pdfToMarkdown(await file.arrayBuffer());
+                              : await pdfToMarkdown(await file.arrayBuffer(), {
+                                    resolveImage: async ({ dataUrl, mimeType }) => {
+                                        const blob = await (await fetch(dataUrl)).blob();
+                                        const imageFile = new File([blob], 'pdf-image.png', {
+                                            type: mimeType || 'image/png'
+                                        });
+                                        return resolveImageSource(imageFile, '');
+                                    }
+                                });
                     body = documentToHtml(markdownToDocument(markdown));
                 } else {
                     const text = await file.text();
@@ -1557,10 +1600,28 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         input.click();
     };
 
+    const openPdfViewer = () => {
+        setImportOpen(false);
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.pdf,application/pdf';
+        input.onchange = (event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            setPdfViewerFile({ file, name: file.name });
+        };
+        input.click();
+    };
+
+    const closePdfViewer = useCallback(() => {
+        setPdfViewerFile(null);
+    }, []);
+
     // ----------------------------------------------------------------- keyboard
 
     useEffect(() => {
         const onKeyDown = (event) => {
+            if (pdfViewerFile) return;
             const metaKey = event.ctrlKey || event.metaKey;
 
             if (event.key === 'Escape') {
@@ -1610,7 +1671,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [slash, wikilink, graphOpen, templatesOpen, findOpen]);
+    }, [slash, wikilink, graphOpen, templatesOpen, findOpen, pdfViewerFile]);
 
     // -------------------------------------------------------------------- render
 
@@ -1884,6 +1945,16 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                             </button>
                         )}
 
+                        <button
+                            type="button"
+                            className="nb-icon-btn"
+                            onClick={openPdfViewer}
+                            title="Open PDF viewer"
+                            aria-label="Open PDF viewer"
+                        >
+                            <BookOpen size={17} />
+                        </button>
+
                         <div className="nb-menu-wrap">
                             <button
                                 type="button"
@@ -1912,7 +1983,10 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                                         HTML (.html)
                                     </button>
                                     <button type="button" onClick={() => importFile('pdf')}>
-                                        PDF (.pdf)
+                                        Import PDF as Markdown (.pdf)
+                                    </button>
+                                    <button type="button" onClick={openPdfViewer}>
+                                        Open PDF viewer (.pdf)
                                     </button>
                                 </div>
                             )}
@@ -2044,6 +2118,7 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                         onCreate={() => setTemplatesOpen(true)}
                         onRestore={restoreNote}
                         onDeleteForever={removeForever}
+                        onEmptyTrash={emptyTrash}
                         mobileOpen={sidebarOpen}
                         onCloseMobile={() => setSidebarOpen(false)}
                     />
@@ -3152,6 +3227,8 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                 .nb-note-actions { display: flex; gap: 0.3rem; padding: 0 0.55rem 0.5rem; }
                 .nb-note-actions button { flex: 1; font-size: 0.68rem; padding: 0.25rem; border-radius: 5px; border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-secondary); cursor: pointer; }
                 .nb-note-actions button.danger { color: var(--danger-color); border-color: color-mix(in srgb, var(--danger-color) 40%, var(--border-color)); }
+                .nb-empty-trash { display: flex; align-items: center; justify-content: center; gap: 0.35rem; width: 100%; margin: 0 0 0.4rem; padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--danger-color) 40%, var(--border-color)); background: transparent; color: var(--danger-color); font-size: 0.72rem; font-weight: 600; cursor: pointer; }
+                .nb-empty-trash:hover { background: color-mix(in srgb, var(--danger-color) 10%, transparent); }
                 .nb-side-empty { font-size: 0.72rem; color: var(--text-secondary); opacity: 0.8; line-height: 1.4; margin: 0.2rem 0; }
                 .nb-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-primary); }
                 .nb-toolbar { display: flex; align-items: center; gap: 0.15rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); overflow-x: auto; scrollbar-width: none; }
@@ -3347,6 +3424,15 @@ const NotesWorkspace = ({ onClose, initialContent, initialId = null }) => {
                     .nb-statusbar span:nth-child(2), .nb-statusbar span:nth-child(4) { display: none; }
                 }
             `}</style>
+            {pdfViewerFile && (
+                <Suspense fallback={null}>
+                    <PdfViewerLazy
+                        file={pdfViewerFile.file}
+                        name={pdfViewerFile.name}
+                        onClose={closePdfViewer}
+                    />
+                </Suspense>
+            )}
             {wordTargetId && (
                 <Suspense fallback={null}>
                     <WordWorkspaceLazy

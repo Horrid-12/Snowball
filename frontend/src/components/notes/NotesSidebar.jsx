@@ -62,6 +62,7 @@ const NotesSidebar = ({
     onCreate,
     onRestore,
     onDeleteForever,
+    onEmptyTrash,
     mobileOpen,
     onCloseMobile
 }) => {
@@ -495,9 +496,25 @@ const NotesSidebar = ({
                         </select>
                     </div>
 
+                    {view === 'trash' && viewCounts.trash > 0 && (
+                        <button
+                            type="button"
+                            className="nb-empty-trash"
+                            onClick={() => onEmptyTrash?.()}
+                            title="Permanently delete all notes in Trash"
+                        >
+                            <Trash2 size={12} />
+                            Empty trash
+                        </button>
+                    )}
+
                     {filtered.length === 0 ? (
                         <p className="nb-side-empty">
-                            {search ? 'No notes match this search.' : 'Nothing here yet. Create a note to start.'}
+                            {search
+                                ? 'No notes match this search.'
+                                : view === 'trash'
+                                  ? 'Trash is empty.'
+                                  : 'Nothing here yet. Create a note to start.'}
                         </p>
                     ) : (
                         <div

@@ -118,7 +118,82 @@ export async function htmlFileToMarkdown(html) {
 
 // --------------------------------------------------------------- PDF import
 
-export function linesFromPdfItems(items = [], { page = 1, pageWidth = 0, pageHeight = 0 } = {}) {
+const safePdfLinkUrl = (value) => {
+    const raw = String(value || '').trim();
+    return /^(?:https?:|mailto:|tel:)/i.test(raw) ? raw : '';
+};
+
+function linkAnnotationsFromPdf(annotations = []) {
+    const links = [];
+    for (const annotation of annotations || []) {
+        if (annotation?.subtype !== 'Link') continue;
+        const url = safePdfLinkUrl(annotation.url || annotation.unsafeUrl);
+        const rect = annotation.rect;
+        if (!url || !Array.isArray(rect) || rect.length < 4) continue;
+        const [x0, y0, x1, y1] = rect.slice(0, 4).map(Number);
+        if (![x0, y0, x1, y1].every(Number.isFinite)) continue;
+        links.push({
+            url,
+            x0: Math.min(x0, x1),
+            x1: Math.max(x0, x1),
+            y0: Math.min(y0, y1),
+            y1: Math.max(y0, y1)
+        });
+    }
+    return links;
+}
+
+function renderLinkedEntryText(entry, links) {
+    if (!links.length || !entry.text || !entry.width) return entry.text;
+    const size = entry.fontSize || 10;
+    const y0 = entry.y - size * 0.2;
+    const y1 = entry.y + size * 0.95;
+    const x0 = entry.x;
+    const x1 = entry.x + entry.width;
+    const active = links.filter(
+        (link) => Math.min(y1, link.y1) - Math.max(y0, link.y0) >= size * 0.25 && link.x1 > x0 && link.x0 < x1
+    );
+    if (!active.length) return entry.text;
+
+    const chars = Array.from(entry.text);
+    const charWidth = entry.width / chars.length;
+    const urls = chars.map((_, index) => {
+        const center = x0 + (index + 0.5) * charWidth;
+        return active.find((link) => center >= link.x0 && center <= link.x1)?.url || '';
+    });
+
+    let output = '';
+    let index = 0;
+    while (index < chars.length) {
+        const url = urls[index];
+        let end = index + 1;
+        while (end < chars.length && urls[end] === url) end += 1;
+        const segment = chars.slice(index, end).join('');
+        if (!url) {
+            output += segment;
+        } else {
+            const match = segment.match(/^(\s*)([\s\S]*?)(\s*)$/);
+            const lead = match?.[1] || '';
+            const core = match?.[2] || '';
+            const trail = match?.[3] || '';
+            if (!core) {
+                output += segment;
+            } else {
+                const label = core.replace(/([\\[\]])/g, '\\$1');
+                const destination = url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
+                output += `${lead}[${label}](${destination})${trail}`;
+            }
+        }
+        index = end;
+    }
+    return output;
+}
+
+export function linesFromPdfItems(
+    items = [],
+    { page = 1, pageWidth = 0, pageHeight = 0, annotations = [] } = {}
+) {
+    const links = linkAnnotationsFromPdf(annotations);
     const parsed = [];
     for (const item of items) {
         const text = String(item.str ?? item.text ?? '');
@@ -168,7 +243,7 @@ export function linesFromPdfItems(items = [], { page = 1, pageWidth = 0, pageHei
                 ) {
                     text += ' ';
                 }
-                text += entry.text;
+                text += renderLinkedEntryText(entry, links);
                 previousEnd = entry.x + entry.width;
             }
             text = text.replace(/\s+/g, ' ').trim();
@@ -242,10 +317,11 @@ export function reconstructMarkdownFromPdfPages(pageInput) {
     const pages = Array.isArray(pageInput?.[0]) ? pageInput : [pageInput || []];
     const lines = pages.flat().filter(Boolean);
     if (!lines.length) return '';
+    const textLines = lines.filter((line) => !line.isImage && line.text);
 
     const bodySize =
         weightedMedian(
-            lines.map((line) => ({
+            textLines.map((line) => ({
                 value: Math.round((line.fontSize || 10) * 10) / 10,
                 weight: Math.max(1, line.text.length)
             }))
@@ -253,7 +329,7 @@ export function reconstructMarkdownFromPdfPages(pageInput) {
 
     const spacingCandidates = [];
     for (const pageLines of pages) {
-        const usable = pageLines.filter((line) => line?.text && !looksLikePageNumber(line));
+        const usable = pageLines.filter((line) => !line?.isImage && line?.text && !looksLikePageNumber(line));
         for (let i = 1; i < usable.length; i += 1) {
             const previous = usable[i - 1];
             const current = usable[i];
@@ -267,11 +343,13 @@ export function reconstructMarkdownFromPdfPages(pageInput) {
     const lineSpacing = weightedMedian(spacingCandidates) || bodySize * 1.4;
     const paragraphGapThreshold = lineSpacing * 1.18;
 
-    const bodyX = lines
-        .filter((line) => line.text && !looksLikePageNumber(line) && Math.abs((line.fontSize || bodySize) - bodySize) <= bodySize * 0.15)
+    const bodyX = textLines
+        .filter((line) => !looksLikePageNumber(line) && Math.abs((line.fontSize || bodySize) - bodySize) <= bodySize * 0.15)
         .map((line) => line.x)
         .sort((a, b) => a - b);
-    const baseLeft = bodyX.length ? bodyX[Math.floor(bodyX.length * 0.1)] : Math.min(...lines.map((line) => line.x || 0));
+    const baseLeft = bodyX.length
+        ? bodyX[Math.floor(bodyX.length * 0.1)]
+        : Math.min(...textLines.map((line) => line.x || 0), 0);
 
     const blocks = [];
     let activeParagraph = null;
@@ -303,6 +381,13 @@ export function reconstructMarkdownFromPdfPages(pageInput) {
     };
 
     for (const line of lines) {
+        if (line.isImage) {
+            flushParagraph();
+            flushList();
+            if (line.markdown) blocks.push({ type: 'image', text: line.markdown });
+            lastLine = null;
+            continue;
+        }
         if (!line.text || looksLikePageNumber(line)) continue;
         const text = line.text.trim();
         if (!text) continue;
@@ -368,13 +453,366 @@ export function reconstructMarkdownFromPdfPages(pageInput) {
     flushList();
 
     return blocks
-        .map((block) => (block.type === 'heading' ? `${'#'.repeat(block.level)} ${block.text}` : block.text))
+        .map((block) =>
+            block.type === 'heading' ? `${'#'.repeat(block.level)} ${block.text}` : block.text
+        )
         .join('\n\n')
         .trim();
 }
 
-function pageLinesFromTextContent(textContent, { page, pageWidth, pageHeight }) {
-    return linesFromPdfItems(textContent.items || [], { page, pageWidth, pageHeight });
+const PDF_IMAGE_OPS = {
+    save: 10,
+    restore: 11,
+    transform: 12,
+    paintFormXObjectBegin: 74,
+    paintFormXObjectEnd: 75,
+    paintImageXObject: 85,
+    paintInlineImageXObject: 86
+};
+
+function applyPdfTransform(matrix, x, y) {
+    return {
+        x: x * matrix[0] + y * matrix[2] + matrix[4],
+        y: x * matrix[1] + y * matrix[3] + matrix[5]
+    };
+}
+
+function composePdfTransforms(outer, inner) {
+    const [a1, b1, c1, d1, e1, f1] = outer;
+    const [a2, b2, c2, d2, e2, f2] = inner;
+    return [
+        a1 * a2 + c1 * b2,
+        b1 * a2 + d1 * b2,
+        a1 * c2 + c1 * d2,
+        b1 * c2 + d1 * d2,
+        a1 * e2 + c1 * f2 + e1,
+        b1 * e2 + d1 * f2 + f1
+    ];
+}
+
+function imageRectFromTransform(ctm) {
+    const corners = [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1]
+    ].map(([x, y]) => applyPdfTransform(ctm, x, y));
+    const xs = corners.map((point) => point.x);
+    const ys = corners.map((point) => point.y);
+    const x0 = Math.min(...xs);
+    const x1 = Math.max(...xs);
+    const y0 = Math.min(...ys);
+    const y1 = Math.max(...ys);
+    if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) {
+        return null;
+    }
+    if (x1 - x0 < 0.5 || y1 - y0 < 0.5) return null;
+    return { x0, x1, y0, y1 };
+}
+
+function imagePlacementsFromOperatorList(operatorList) {
+    const fnArray = operatorList?.fnArray || [];
+    const argsArray = operatorList?.argsArray || [];
+    const stack = [];
+    let ctm = [1, 0, 0, 1, 0, 0];
+    const placements = [];
+
+    for (let index = 0; index < fnArray.length; index += 1) {
+        const fn = fnArray[index];
+        const args = argsArray[index];
+        if (fn === PDF_IMAGE_OPS.save) {
+            stack.push(ctm);
+        } else if (fn === PDF_IMAGE_OPS.restore) {
+            if (stack.length) ctm = stack.pop();
+        } else if (fn === PDF_IMAGE_OPS.transform) {
+            if (Array.isArray(args) && args.length >= 6) {
+                ctm = composePdfTransforms(ctm, args.slice(0, 6).map(Number));
+            }
+        } else if (fn === PDF_IMAGE_OPS.paintFormXObjectBegin) {
+            stack.push(ctm);
+            if (Array.isArray(args?.[0]) && args[0].length >= 6) {
+                ctm = composePdfTransforms(ctm, args[0].slice(0, 6).map(Number));
+            }
+        } else if (fn === PDF_IMAGE_OPS.paintFormXObjectEnd) {
+            if (stack.length) ctm = stack.pop();
+        } else if (fn === PDF_IMAGE_OPS.paintImageXObject) {
+            const objectId = typeof args?.[0] === 'string' ? args[0] : '';
+            const rect = imageRectFromTransform(ctm);
+            if (objectId && rect) placements.push({ objectId, rect });
+        } else if (fn === PDF_IMAGE_OPS.paintInlineImageXObject) {
+            const imgData = args?.[0];
+            const rect = imageRectFromTransform(ctm);
+            if (imgData && rect) placements.push({ imgData, rect });
+        }
+    }
+    return placements;
+}
+
+async function loadPageImageData(page, objectId) {
+    const pool = objectId.startsWith('g_') ? page.commonObjs : page.objs;
+    if (!pool || typeof pool.get !== 'function') return null;
+    if (typeof pool.has === 'function' && pool.has(objectId)) return pool.get(objectId) || null;
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value || null);
+        };
+        const timer = setTimeout(() => finish(null), 4000);
+        try {
+            pool.get(objectId, (value) => finish(value), () => finish(null));
+        } catch {
+            finish(null);
+        }
+    });
+}
+
+function imageDataToRgba(imgData) {
+    const width = Number(imgData?.width) || 0;
+    const height = Number(imgData?.height) || 0;
+    const raw = imgData?.data;
+    if (!width || !height || !raw) return null;
+    const bytes =
+        raw instanceof Uint8Array
+            ? raw
+            : raw instanceof Uint8ClampedArray
+              ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+              : new Uint8Array(raw);
+    const kind = imgData.kind;
+    if (kind === 3) {
+        if (bytes.length < width * height * 4) return null;
+        return { width, height, rgba: bytes.subarray(0, width * height * 4) };
+    }
+    if (kind === 2) {
+        if (bytes.length < width * height * 3) return null;
+        const rgba = new Uint8Array(width * height * 4);
+        let target = 0;
+        for (let source = 0; source < width * height * 3; source += 3) {
+            rgba[target++] = bytes[source];
+            rgba[target++] = bytes[source + 1];
+            rgba[target++] = bytes[source + 2];
+            rgba[target++] = 255;
+        }
+        return { width, height, rgba };
+    }
+    if (kind === 1) {
+        const rowBytes = (width + 7) >> 3;
+        if (bytes.length < rowBytes * height) return null;
+        const rgba = new Uint8Array(width * height * 4);
+        let target = 0;
+        for (let y = 0; y < height; y += 1) {
+            for (let x = 0; x < width; x += 1) {
+                const bit = (bytes[y * rowBytes + (x >> 3)] >> (7 - (x & 7))) & 1;
+                const value = bit ? 255 : 0;
+                rgba[target++] = value;
+                rgba[target++] = value;
+                rgba[target++] = value;
+                rgba[target++] = 255;
+            }
+        }
+        return { width, height, rgba };
+    }
+    return null;
+}
+
+async function rasterizeBitmap(bitmap) {
+    const width = Number(bitmap?.width) || 0;
+    const height = Number(bitmap?.height) || 0;
+    if (!width || !height) return null;
+    try {
+        if (typeof OffscreenCanvas !== 'undefined') {
+            const canvas = new OffscreenCanvas(width, height);
+            const context = canvas.getContext('2d');
+            if (context) {
+                context.drawImage(bitmap, 0, 0);
+                const data = context.getImageData(0, 0, width, height).data;
+                return { width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+            }
+        }
+    } catch {
+        // try the DOM canvas fallback below
+    }
+    try {
+        if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext('2d');
+            if (context) {
+                context.drawImage(bitmap, 0, 0);
+                const data = context.getImageData(0, 0, width, height).data;
+                return { width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+            }
+        }
+    } catch {
+        // bitmap cannot be decoded in this environment
+    }
+    return null;
+}
+
+const PNG_CRC_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+        let value = n;
+        for (let k = 0; k < 8; k += 1) {
+            value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+        }
+        table[n] = value >>> 0;
+    }
+    return table;
+})();
+
+function pngCrc32(bytes) {
+    let crc = 0xffffffff;
+    for (let index = 0; index < bytes.length; index += 1) {
+        crc = (crc >>> 8) ^ PNG_CRC_TABLE[(crc ^ bytes[index]) & 0xff];
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+    const typeBytes = new TextEncoder().encode(type);
+    const chunk = new Uint8Array(12 + data.length);
+    const view = new DataView(chunk.buffer);
+    view.setUint32(0, data.length);
+    chunk.set(typeBytes, 4);
+    chunk.set(data, 8);
+    const crcInput = new Uint8Array(4 + data.length);
+    crcInput.set(typeBytes, 0);
+    crcInput.set(data, 4);
+    view.setUint32(8 + data.length, pngCrc32(crcInput));
+    return chunk;
+}
+
+function bytesToBase64(bytes) {
+    if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+        return Buffer.from(bytes).toString('base64');
+    }
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let index = 0; index < bytes.length; index += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
+    }
+    return btoa(binary);
+}
+
+function rgbaToCanvasDataUrl(width, height, rgba) {
+    try {
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function') return '';
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        if (!context) return '';
+        const imageData = context.createImageData(width, height);
+        imageData.data.set(rgba);
+        context.putImageData(imageData, 0, 0);
+        return canvas.toDataURL('image/png');
+    } catch {
+        return '';
+    }
+}
+
+async function rgbaToPngDataUrl(width, height, rgba) {
+    const stride = width * 4;
+    const scanlines = new Uint8Array((stride + 1) * height);
+    for (let y = 0; y < height; y += 1) {
+        const offset = y * (stride + 1);
+        scanlines[offset] = 0;
+        scanlines.set(rgba.subarray(y * stride, (y + 1) * stride), offset + 1);
+    }
+    if (typeof CompressionStream === 'undefined') {
+        return rgbaToCanvasDataUrl(width, height, rgba);
+    }
+    const stream = new Blob([scanlines]).stream().pipeThrough(new CompressionStream('deflate'));
+    const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+    const ihdr = new Uint8Array(13);
+    const ihdrView = new DataView(ihdr.buffer);
+    ihdrView.setUint32(0, width);
+    ihdrView.setUint32(4, height);
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    const chunks = [
+        new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+        pngChunk('IHDR', ihdr),
+        pngChunk('IDAT', compressed),
+        pngChunk('IEND', new Uint8Array(0))
+    ];
+    const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const png = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        png.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return `data:image/png;base64,${bytesToBase64(png)}`;
+}
+
+async function pdfImageToDataUrl(imgData) {
+    try {
+        if (imgData?.bitmap) {
+            const decoded = await rasterizeBitmap(imgData.bitmap);
+            if (decoded) return await rgbaToPngDataUrl(decoded.width, decoded.height, decoded.rgba);
+        }
+        const decoded = imageDataToRgba(imgData);
+        if (!decoded) return '';
+        return await rgbaToPngDataUrl(decoded.width, decoded.height, decoded.rgba);
+    } catch {
+        return '';
+    }
+}
+
+async function pageImageLines(page, options = {}) {
+    if (typeof page.getOperatorList !== 'function') return [];
+    let operatorList;
+    try {
+        operatorList = await page.getOperatorList();
+    } catch {
+        return [];
+    }
+    const placements = imagePlacementsFromOperatorList(operatorList);
+    if (!placements.length) return [];
+
+    const cache = new Map();
+    const lines = [];
+    for (const placement of placements) {
+        let dataUrl = '';
+        if (placement.imgData) {
+            dataUrl = await pdfImageToDataUrl(placement.imgData);
+        } else {
+            if (!cache.has(placement.objectId)) {
+                cache.set(
+                    placement.objectId,
+                    loadPageImageData(page, placement.objectId).then((data) => pdfImageToDataUrl(data))
+                );
+            }
+            dataUrl = await cache.get(placement.objectId).catch(() => '');
+        }
+        if (!dataUrl) continue;
+        let source = dataUrl;
+        if (typeof options.resolveImage === 'function') {
+            try {
+                const resolved = await options.resolveImage({ dataUrl, mimeType: 'image/png' });
+                if (typeof resolved === 'string' && resolved.trim()) source = resolved.trim();
+            } catch {
+                // keep the inline image when attachment resolution fails
+            }
+        }
+        lines.push({
+            isImage: true,
+            markdown: `![Image](${source})`,
+            x: placement.rect.x0,
+            y: placement.rect.y1,
+            page: options.page || 1
+        });
+    }
+    return lines;
+}
+
+function pageLinesFromTextContent(textContent, { page, pageWidth, pageHeight, annotations = [] }) {
+    return linesFromPdfItems(textContent.items || [], { page, pageWidth, pageHeight, annotations });
 }
 
 export async function pdfToMarkdown(arrayBuffer, options = {}) {
@@ -399,13 +837,25 @@ export async function pdfToMarkdown(arrayBuffer, options = {}) {
         const page = await pdf.getPage(pageNumber);
         const viewport = page.getViewport({ scale: 1 });
         const textContent = await page.getTextContent();
-        pages.push(
-            pageLinesFromTextContent(textContent, {
-                page: pageNumber,
-                pageWidth: viewport.width,
-                pageHeight: viewport.height
-            })
-        );
+        let annotations = [];
+        if (typeof page.getAnnotations === 'function') {
+            try {
+                annotations = await page.getAnnotations({ intent: 'display' });
+            } catch {
+                annotations = [];
+            }
+        }
+        const lines = pageLinesFromTextContent(textContent, {
+            page: pageNumber,
+            pageWidth: viewport.width,
+            pageHeight: viewport.height,
+            annotations
+        });
+        const images = await pageImageLines(page, {
+            page: pageNumber,
+            resolveImage: options.resolveImage
+        });
+        pages.push([...lines, ...images].sort((a, b) => b.y - a.y || (a.x || 0) - (b.x || 0)));
     }
     return reconstructMarkdownFromPdfPages(pages);
 }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+const { readFileSync } = await import('node:fs');
+const { jsPDF } = await import('../frontend/node_modules/jspdf/dist/jspdf.es.min.js');
 const { JSDOM } = await import('../frontend/node_modules/jsdom/lib/api.js');
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 Object.assign(globalThis, {
@@ -432,6 +434,60 @@ test('PDF import reconstructs headings, paragraphs, and nested lists from layout
     assert.match(imported, /^2\. Second step/m);
     assert.match(imported, /- nested bullet/);
     assert.match(imported, /const total/);
+});
+
+test('PDF import preserves link annotations and embedded images in order', async () => {
+    const pngDataUrl = `data:image/png;base64,${readFileSync(
+        new URL('../frontend/public/apple-touch-icon.png', import.meta.url)
+    ).toString('base64')}`;
+    const doc = new jsPDF();
+    doc.setFontSize(16);
+    doc.text('Opening line', 20, 30);
+    doc.textWithLink('Example link', 20, 50, { url: 'https://example.com/a' });
+    doc.addImage(pngDataUrl, 'PNG', 20, 70, 80, 60);
+    doc.text('After image', 20, 150);
+    const pdfData = new Uint8Array(doc.output('arraybuffer'));
+
+    const markdown = await pdfToMarkdown(pdfData, {
+        loadPdf: (data) => pdfjs.getDocument({ data }).promise
+    });
+    assert.match(markdown, /\[Example link\]\(https:\/\/example\.com\/a\)/);
+    assert.match(markdown, /!\[Image\]\(data:image\/png;base64,[A-Za-z0-9+/=]+\)/);
+    const linkIndex = markdown.indexOf('[Example link]');
+    const imageIndex = markdown.indexOf('![Image]');
+    const afterIndex = markdown.indexOf('After image');
+    assert.ok(linkIndex >= 0 && imageIndex > linkIndex && afterIndex > imageIndex, 'preserves document order');
+
+    const imageBase64 = markdown.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/)?.[1] || '';
+    const imageBytes = Buffer.from(imageBase64, 'base64');
+    assert.deepEqual([...imageBytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], 'embeds a valid PNG');
+
+    const html = documentToHtml(markdownToDocument(markdown));
+    assert.match(html, /<a href="https:\/\/example\.com\/a">Example link<\/a>/);
+    assert.match(html, /<img src="data:image\/png;base64,/);
+
+    let resolvedOptions = null;
+    const resolvedMarkdown = await pdfToMarkdown(pdfData, {
+        loadPdf: (data) => pdfjs.getDocument({ data }).promise,
+        resolveImage: async (image) => {
+            resolvedOptions = image;
+            return 'https://cdn.example.com/pdf-image.png';
+        }
+    });
+    assert.equal(resolvedOptions?.mimeType, 'image/png');
+    assert.match(resolvedOptions?.dataUrl || '', /^data:image\/png;base64,/);
+    assert.match(resolvedMarkdown, /!\[Image\]\(https:\/\/cdn\.example\.com\/pdf-image\.png\)/);
+
+    const unsafe = linesFromPdfItems(
+        [{ str: 'Click here', transform: [12, 0, 0, 12, 50, 700], width: 60, fontName: 'Helvetica' }],
+        {
+            page: 1,
+            pageWidth: 595,
+            pageHeight: 842,
+            annotations: [{ subtype: 'Link', rect: [50, 698, 110, 712], url: 'javascript:alert(1)' }]
+        }
+    );
+    assert.equal(unsafe[0].text, 'Click here');
 });
 
 test('PDF export embeds Unicode glyphs, keeps wrapped lines inside margins, and adds link annotations', async () => {

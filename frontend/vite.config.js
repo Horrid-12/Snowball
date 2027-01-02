@@ -39,7 +39,7 @@ export default defineConfig(() => {
                     ]
                 },
                 workbox: {
-                    globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+                    globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff2}'],
                     // Optional heavy renderers (Mermaid diagram types, KaTeX) are
                     // loaded on demand by notes. Keep them out of the install-time
                     // precache (~5 MB) and cache them at runtime on first use.
@@ -61,7 +61,7 @@ export default defineConfig(() => {
                     navigateFallbackDenylist: [/^\/api/],
                     runtimeCaching: [
                         {
-                            urlPattern: /\/assets\/.*\.(?:js|woff2?)$/,
+                            urlPattern: /\/assets\/.*\.(?:m?js|woff2?)$/,
                             handler: 'CacheFirst',
                             options: {
                                 cacheName: 'snowball-assets',
